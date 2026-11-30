@@ -1,0 +1,265 @@
+"""Synthetic log fixtures for the token usage report."""
+
+# TODO: Re-run the repository-wide suite with python3-pptx and check its
+# live GitHub expectations for dashpay/dash-evo-tool#535.
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import token_usage as report
+
+
+STAMP = "2026-11-28T00:08:00Z"
+
+
+def write_log(root, name, records):
+    path = root / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(json.dumps(record) + "\n" for record in records))
+    return path
+
+
+def claude(message_id, request_id, output, stamp=STAMP, model="claude-test"):
+    return {
+        "type": "assistant",
+        "timestamp": stamp,
+        "cwd": "/workspace",
+        "gitBranch": "feat/example",
+        "perTurnEffort": "high",
+        "requestId": request_id,
+        "message": {
+            "id": message_id,
+            "model": model,
+            "usage": {
+                "input_tokens": 3,
+                "cache_creation_input_tokens": 10,
+                "cache_read_input_tokens": 15,
+                "output_tokens": output,
+            },
+        },
+    }
+
+
+def codex(event_type, stamp=STAMP, **payload):
+    return {"type": event_type, "timestamp": stamp, "payload": payload}
+
+
+def usage(input_tokens, cached, output, reasoning):
+    return dict(
+        input_tokens=input_tokens,
+        cached_input_tokens=cached,
+        output_tokens=output,
+        reasoning_output_tokens=reasoning,
+        total_tokens=input_tokens + output,
+    )
+
+
+def count(total=None, last=None, stamp=STAMP):
+    return codex(
+        "event_msg",
+        stamp,
+        type="token_count",
+        info={"total_token_usage": total, "last_token_usage": last},
+    )
+
+
+class TokenUsageTests(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name)
+
+    def test_claude_dedupes_streaming_records_and_cross_file_copies(self):
+        last_stamp = "2026-11-28T00:08:02Z"
+        write_log(
+            self.root,
+            "project/main.jsonl",
+            [
+                {"type": "user", "timestamp": "2026-11-27T23:59:00Z"},
+                claude("m1", "r1", 1),
+                claude("m1", "r1", 9, last_stamp),
+                claude("m1", "r2", 3),
+                claude("error", "r3", 5, model="<synthetic>"),
+                {"type": "assistant", "timestamp": STAMP, "message": {"usage": {}}},
+            ],
+        )
+        write_log(
+            self.root,
+            "project/main/subagents/agent-1.jsonl",
+            [claude("m1", "r1", 1), claude("m2", "r4", 5)],
+        )
+
+        entries, earliest = report.claude_usage(self.root)
+
+        self.assertEqual(earliest, report.parse_time("2026-11-27T23:59:00Z"))
+        self.assertEqual(sorted(item.tokens.output for item in entries), [3, 5, 9])
+        final = next(item for item in entries if item.tokens.output == 9)
+        self.assertEqual(final.timestamp, report.parse_time(last_stamp))
+        self.assertEqual(final.tokens, report.Tokens(3, 10, 15, 9, 0))
+        self.assertEqual(final.effort, "high")
+
+    def test_codex_uses_deltas_across_turns_and_subtracts_cached_input(self):
+        first = usage(100, 80, 20, 12)
+        second = usage(130, 100, 30, 17)
+        last_only = usage(30, 20, 10, 5)
+        path = write_log(
+            self.root,
+            "rollout.jsonl",
+            [
+                codex("session_meta", cwd="/workspace", thread_source="subagent"),
+                codex("turn_context", model="first", effort="high"),
+                count(first, first),
+                codex("turn_context", model="second", effort="low"),
+                count(first, first, "2026-11-28T00:08:01Z"),
+                count(second),
+                count(last=last_only, stamp="2026-11-28T00:08:02Z"),
+                count(last=last_only, stamp="2026-11-28T00:08:02Z"),
+                count(usage(160, 120, 40, 22), last_only),
+            ],
+        )
+
+        entries = list(report.codex_usage(path))
+
+        self.assertEqual(
+            [(entry.model, entry.effort, entry.tokens) for entry in entries],
+            [
+                ("first", "high", report.Tokens(20, 0, 80, 20, 12)),
+                ("second", "low", report.Tokens(10, 0, 20, 10, 5)),
+                ("second", "low", report.Tokens(10, 0, 20, 10, 5)),
+            ],
+        )
+        self.assertEqual([entry.tokens.total for entry in entries], [120, 40, 40])
+        self.assertEqual({entry.origin for entry in entries}, {"subagent"})
+
+    def test_codex_resumed_counter_does_not_charge_inherited_usage(self):
+        inherited = usage(900, 500, 21, 5)
+        latest_call = usage(10, 5, 1, 0)
+        path = write_log(
+            self.root,
+            "rollout.jsonl",
+            [
+                codex("session_meta", originator="codex_exec"),
+                codex("turn_context", model="test", effort="high"),
+                count(inherited, latest_call),
+                count(usage(910, 505, 22, 5), latest_call),
+                count(usage(15, 10, 2, 1), usage(15, 10, 2, 1)),
+            ],
+        )
+
+        entries = list(report.codex_usage(path))
+
+        self.assertEqual([entry.tokens.total for entry in entries], [11, 11, 17])
+        self.assertEqual({entry.origin for entry in entries}, {"codex_exec"})
+
+    def test_resumed_codex_counter_can_start_with_last_usage_only(self):
+        earlier = usage(8, 0, 0, 0)
+        recent = usage(7, 0, 0, 0)
+        path = write_log(
+            self.root,
+            "rollout.jsonl",
+            [
+                codex("turn_context", model="test"),
+                count(last=earlier),
+                count(usage(1000, 0, 0, 0), recent, "2026-11-28T00:08:01Z"),
+                count(usage(1002, 0, 0, 0)),
+            ],
+        )
+
+        entries = list(report.codex_usage(path))
+
+        self.assertEqual([entry.tokens.total for entry in entries], [8, 7, 2])
+
+    def test_codex_dedupes_a_timestamped_event_with_or_without_cumulative_usage(self):
+        recent = usage(7, 0, 0, 0)
+        total = usage(1000, 0, 0, 0)
+        for copies in (
+            [count(total, recent), count(last=recent)],
+            [count(last=recent), count(total, recent)],
+        ):
+            path = write_log(self.root, "rollout.jsonl", copies)
+            with self.subTest(copies=copies):
+                self.assertEqual(
+                    [entry.tokens.total for entry in report.codex_usage(path)], [7]
+                )
+
+    def test_warsaw_timestamp_out_of_range_is_a_value_error(self):
+        for stamp in ("0001-01-01", "9999-12-31T23:59:59Z"):
+            with self.subTest(stamp=stamp), self.assertRaises(ValueError):
+                report.parse_time(stamp)
+
+    def test_codex_dedupes_last_usage_when_the_cumulative_counter_resets(self):
+        first = usage(7, 0, 0, 0)
+        after_reset = usage(8, 0, 0, 0)
+        later = "2026-11-28T00:08:01Z"
+        for last in (after_reset, None):
+            with self.subTest(last=last):
+                path = write_log(
+                    self.root,
+                    "rollout.jsonl",
+                    [
+                        count(usage(1000, 0, 0, 0), first),
+                        count(last=after_reset, stamp=later),
+                        count(after_reset, last, later),
+                    ],
+                )
+                self.assertEqual(
+                    [entry.tokens.total for entry in report.codex_usage(path)], [7, 8]
+                )
+
+    def test_intervals_are_half_open_and_top_keeps_full_totals(self):
+        start, split, end = map(
+            report.parse_time,
+            ["2026-11-28", "2026-11-28T01:08+01:00", "2026-11-29"],
+        )
+        entries = [
+            report.Entry(
+                timestamp, "anthropic", report.Tokens(output=amount), model=model
+            )
+            for timestamp, model, amount in (
+                (start, "a", 2),
+                (start, "b", 5),
+                (split, "a", 13),
+                (end, "a", 17),
+            )
+        ]
+
+        result = report.aggregate(
+            entries, [start, split, end], ("day", "model"), ("anthropic",), 1, False
+        )
+
+        before, after = result
+        self.assertEqual(before["rows"][0]["model"], "b")
+        self.assertEqual(before["rows"][0]["day"], "2026-11-28")
+        self.assertEqual(before["provider_totals"]["anthropic"]["total"], 7)
+        self.assertEqual(after["provider_totals"]["anthropic"]["total"], 13)
+        self.assertEqual(after["coverage"]["anthropic"]["effort_missing_pct"], 100)
+
+    def test_pr_lookup_is_cached_and_failure_preserves_repository(self):
+        timestamp = report.parse_time(STAMP)
+        entries = [
+            report.Entry(
+                timestamp,
+                "openai",
+                report.Tokens(output=3),
+                cwd="/workspace",
+                branch="feat/example",
+            )
+        ] * 2
+        with patch.object(
+            report, "run_command", side_effect=["git@github.com:owner/repo.git", None]
+        ) as run:
+            (result,) = report.aggregate(
+                entries,
+                [timestamp, report.parse_time("2026-11-29")],
+                ("repo", "pr"),
+                ("openai",),
+                None,
+                True,
+            )
+        self.assertEqual(run.call_count, 2)
+        self.assertEqual(result["rows"][0]["repo"], "owner/repo")
+        self.assertIsNone(result["rows"][0]["pr"])
+        self.assertEqual(result["coverage"]["openai"]["pr_lookup_failed_tokens"], 6)
