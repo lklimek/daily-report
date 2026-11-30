@@ -249,7 +249,9 @@ class TokenUsageTests(unittest.TestCase):
             )
         ] * 2
         with patch.object(
-            report, "run_command", side_effect=["git@github.com:owner/repo.git", None]
+            report,
+            "run_command",
+            side_effect=["git@github.com:owner/repo.git", "{}", None],
         ) as run:
             (result,) = report.aggregate(
                 entries,
@@ -259,7 +261,164 @@ class TokenUsageTests(unittest.TestCase):
                 None,
                 True,
             )
-        self.assertEqual(run.call_count, 2)
+        self.assertEqual(run.call_count, 3)
         self.assertEqual(result["rows"][0]["repo"], "owner/repo")
         self.assertIsNone(result["rows"][0]["pr"])
         self.assertEqual(result["coverage"]["openai"]["pr_lookup_failed_tokens"], 6)
+
+    def branch_report(self, commands, usage):
+        entries = [
+            report.Entry(
+                report.parse_time(stamp),
+                "openai",
+                report.Tokens(output=amount),
+                branch=branch,
+                recorded_url="https://github.com/dashpay/dash-evo-tool",
+            )
+            for branch, stamp, amount in usage
+        ]
+        with patch.object(report, "run_command", side_effect=commands) as run:
+            (result,) = report.aggregate(
+                entries,
+                [report.parse_time("2026-11-01"), report.parse_time("2026-11-30")],
+                ("pr",),
+                ("openai",),
+                None,
+                True,
+            )
+        totals = {
+            row["pr"]["number"] if row["pr"] else None: row["total"]
+            for row in result["rows"]
+        }
+        return totals, result["coverage"]["openai"], run
+
+    def test_integration_branches_never_get_a_pr(self):
+        branches = (
+            "main",
+            "master",
+            "dev",
+            "develop",
+            "release/1.0",
+            "v1-dev",
+            "v1.0-dev",
+            "v1.2.3-dev",
+            "trunk",
+        )
+
+        def commands(args):
+            if args[:3] == ["gh", "repo", "view"]:
+                return '{"defaultBranchRef":{"name":"trunk"}}'
+            return '[{"number":453,"title":"v1.0-dev to master"}]'
+
+        totals, _, run = self.branch_report(
+            commands, [(branch, STAMP, 1) for branch in branches]
+        )
+
+        self.assertEqual(totals, {None: len(branches)})
+        self.assertEqual(run.call_count, 1)
+
+    def test_stacked_parent_gets_its_own_pr(self):
+        def commands(args):
+            if "--base=feat/stack" in args and base_state in args:
+                return '[{"number":456}]'
+            if "--head=feat/stack" in args:
+                return '[{"number":455,"title":"Parent change"}]'
+            return "[]"
+
+        for base_state in ("open", "merged"):
+            with self.subTest(base_state=base_state):
+                totals, _, _ = self.branch_report(commands, [("feat/stack", STAMP, 1)])
+                self.assertEqual(totals, {455: 1})
+
+    def test_reused_branch_requires_one_pr_open_at_usage_timestamp(self):
+        candidates = [
+            dict(
+                number=1,
+                title="First",
+                state="CLOSED",
+                createdAt="2026-11-02T00:00:00Z",
+                closedAt="2026-11-06T00:00:00Z",
+            ),
+            dict(
+                number=2,
+                title="Second",
+                state="MERGED",
+                createdAt="2026-11-06T00:00:00Z",
+                closedAt="2026-11-08T00:00:00Z",
+            ),
+            dict(
+                number=3,
+                title="Third",
+                state="OPEN",
+                createdAt="2026-11-10T00:00:00Z",
+                closedAt=None,
+            ),
+            dict(
+                number=4,
+                title="Overlap",
+                state="OPEN",
+                createdAt="2026-11-12T00:00:00Z",
+                closedAt=None,
+            ),
+        ]
+
+        def commands(args):
+            if args[:2] == ["gh", "api"]:
+                if any("/issues/1/events" in arg for arg in args):
+                    return (
+                        "closed\t2026-11-04T00:00:00Z\nreopened\t2026-11-05T00:00:00Z"
+                    )
+                return ""
+            return json.dumps(candidates) if "--head=feat/reused" in args else "[]"
+
+        usage = [
+            ("feat/reused", f"2026-11-{day}T00:00:00Z", amount)
+            for day, amount in (
+                ("01", 1),
+                ("02", 2),
+                ("04", 64),
+                ("05", 128),
+                ("06", 4),
+                ("08", 8),
+                ("10", 16),
+                ("12", 32),
+            )
+        ]
+        totals, coverage, run = self.branch_report(commands, usage)
+
+        self.assertEqual(totals, {1: 130, 2: 4, 3: 16, None: 105})
+        self.assertEqual(coverage["pr_ambiguous_tokens"], 32)
+        self.assertEqual(
+            sum("--head=feat/reused" in call.args[0] for call in run.call_args_list), 1
+        )
+
+    def test_reused_branch_checks_candidates_beyond_first_page(self):
+        def commands(args):
+            if args[:2] == ["gh", "api"]:
+                return ""
+            if "--head=feat/reused" not in args:
+                return "[]"
+            limit = int(args[args.index("--limit") + 1])
+            candidates = [
+                dict(
+                    number=number,
+                    title="Older",
+                    state="CLOSED",
+                    createdAt="2025-01-01T00:00:00Z",
+                    closedAt="2025-02-01T00:00:00Z",
+                )
+                for number in range(1, 101)
+            ]
+            candidates.append(
+                dict(
+                    number=101,
+                    title="Current",
+                    state="OPEN",
+                    createdAt="2026-11-01T00:00:00Z",
+                )
+            )
+            return json.dumps(candidates[:limit])
+
+        totals, _, _ = self.branch_report(commands, [("feat/reused", STAMP, 1)])
+
+        self.assertEqual(totals, {101: 1})

@@ -25,6 +25,7 @@ DEFAULT_GROUPS = ("provider", "model", "effort", "repo", "pr")
 GROUPS = (*DEFAULT_GROUPS, "day")
 CODEX_TYPES = (b'"session_meta"', b'"turn_context"', b'"token_count"')
 GITHUB_REPO = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+")
+BASE_BRANCH = re.compile(r"main|master|dev|develop|release/.+|v[0-9]+(?:\.[0-9]+)*-dev")
 
 
 class Tokens(NamedTuple):
@@ -326,11 +327,23 @@ def git_origin(cwd):
     return github_repo(run_command(["git", "-C", cwd, "remote", "get-url", "origin"]))
 
 
-def find_pr(key):
-    repo, branch = key
-    output = run_command(
-        [
-            "gh",
+def gh_json(*args):
+    output = run_command(["gh", *args])
+    try:
+        return json.loads(output) if output is not None else None
+    except ValueError:
+        return None
+
+
+def default_branch(repo):
+    info = gh_json("repo", "view", repo, "--json", "defaultBranchRef")
+    return label(mapping(mapping(info).get("defaultBranchRef")).get("name"))
+
+
+def prs_with_head(repo, branch):
+    limit = 100
+    while True:
+        results = gh_json(
             "pr",
             "list",
             "--repo",
@@ -338,23 +351,90 @@ def find_pr(key):
             f"--head={branch}",
             "--state",
             "all",
+            "--limit",
+            str(limit),
             "--json",
-            "number,title",
+            "number,title,state,createdAt,closedAt",
+        )
+        if not isinstance(results, list) or len(results) < limit:
+            return results
+        limit *= 2
+
+
+def pr_open_intervals(repo, pr):
+    opened = parse_time(pr.get("createdAt"), require_zone=True)
+    closed = (
+        None
+        if pr.get("state") == "OPEN"
+        else parse_time(pr.get("closedAt"), require_zone=True)
+    )
+    events = run_command(
+        [
+            "gh",
+            "api",
+            "--paginate",
+            f"repos/{repo}/issues/{pr['number']}/events?per_page=100",
+            "--jq",
+            '.[] | select(.event == "closed" or .event == "reopened") | [.event, .created_at] | @tsv',
         ]
     )
-    try:
-        results = json.loads(output) if output is not None else None
-    except ValueError:
-        return None, "failed"
+    if events is None:
+        raise ValueError("could not retrieve PR open and close events")
+    transitions = []
+    for line in events.splitlines():
+        event, _, stamp = line.partition("\t")
+        transitions.append((parse_time(stamp, require_zone=True), event))
+    intervals = []
+    for timestamp, event in sorted(transitions, key=lambda transition: transition[0]):
+        if event == "reopened":
+            opened = timestamp
+        elif opened is not None:
+            intervals.append((opened, timestamp))
+            opened = None
+    if opened is not None:
+        intervals.append((opened, closed))
+    return intervals
+
+
+def find_prs(key):
+    repo, branch = key
+    results = prs_with_head(repo, branch)
     if not isinstance(results, list):
         return None, "failed"
-    if len(results) != 1:
-        return None, "ambiguous" if results else "no_match"
-    pr = mapping(results[0])
-    number, title = pr.get("number"), pr.get("title")
-    if type(number) is not int or not isinstance(title, str):
-        return None, "failed"
-    return {"number": number, "title": title}, "matched"
+    if not results:
+        return None, "no_match"
+    candidates = []
+    for result in results:
+        pr = mapping(result)
+        number, title = pr.get("number"), pr.get("title")
+        if type(number) is not int or not isinstance(title, str):
+            return None, "failed"
+        try:
+            intervals = (
+                [(None, None)] if len(results) == 1 else pr_open_intervals(repo, pr)
+            )
+        except ValueError:
+            return None, "failed"
+        candidates.append(({"number": number, "title": title}, intervals))
+    return candidates, "matched"
+
+
+def pr_at(lookup, timestamp):
+    candidates, status = lookup
+    if candidates is None:
+        return None, status
+    matches = [
+        pr
+        for pr, intervals in candidates
+        if any(
+            (opened is None or opened <= timestamp)
+            and (closed is None or timestamp < closed)
+            for opened, closed in intervals
+        )
+    ]
+    if len(matches) == 1:
+        return matches[0], "matched"
+    return None, "ambiguous" if matches else "no_match"
 
 
 def aggregate(entries, bounds, groups, providers, top, lookup_prs):
@@ -368,18 +448,21 @@ def aggregate(entries, bounds, groups, providers, top, lookup_prs):
         interval = bisect_right(bounds, entry.timestamp) - 1
         repo = repo_at(entry.cwd) or from_url(entry.recorded_url)
         key = (repo, entry.branch) if lookup_prs and repo and entry.branch else None
-        if key:
+        if key and not BASE_BRANCH.fullmatch(entry.branch):
             pr_keys.add(key)
         selected.append((interval, entry, repo or entry.cwd, key))
     with ThreadPoolExecutor(max_workers=8) as pool:
-        keys = sorted(pr_keys)
-        prs = dict(zip(keys, pool.map(find_pr, keys)))
+        repos = sorted({repo for repo, _ in pr_keys})
+        defaults = dict(zip(repos, pool.map(default_branch, repos)))
+        keys = sorted(key for key in pr_keys if key[1] != defaults[key[0]])
+        prs = dict(zip(keys, pool.map(find_prs, keys)))
 
     intervals = [
         Interval(start, end, providers) for start, end in zip(bounds, bounds[1:])
     ]
     for index, entry, repo, key in selected:
-        pr, status = prs.get(key, (None, "unavailable" if lookup_prs else "skipped"))
+        lookup = prs.get(key, (None, "unavailable" if lookup_prs else "skipped"))
+        pr, status = pr_at(lookup, entry.timestamp)
         intervals[index].add(entry, repo, pr, status, groups)
     return [interval.result(groups, top) for interval in intervals]
 

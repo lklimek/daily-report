@@ -36,10 +36,13 @@ python3 .claude/skills/token-usage-report/scripts/token_usage.py \
   only last usage, identical timestamped events can be recognized as repeats.
   Cache reads are subtracted from input. Reasoning output is included in output.
 - **Attribution** uses the session cwd's GitHub origin or Codex's recorded
-  repository URL, with the cwd as fallback. Recorded branches are queried
-  once per repository and branch. Missing branches, no matches, failed
-  lookups, and ambiguous matches leave PR blank. Missing effort and PR
-  percentages are weighted by total tokens.
+  repository URL, with the cwd as fallback. PR lookups are shared by repository
+  and branch. Common integration branches and the repository's default branch
+  when known leave PR blank. Stacked parents are eligible for attribution.
+  For a reused branch, a usage record gets a PR only if exactly one candidate
+  was open at its timestamp, including across close and reopen events. Missing
+  branches, no matches, and failed lookups also leave PR blank. Missing effort
+  and PR percentages are weighted by total tokens.
 
 These figures describe usage in surviving logs. PR mapping depends on the
 repository and recorded branch, and old or reused branch names can limit it.
