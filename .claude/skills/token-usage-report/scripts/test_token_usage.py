@@ -6,6 +6,8 @@
 import json
 import tempfile
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
@@ -265,6 +267,75 @@ class TokenUsageTests(unittest.TestCase):
         self.assertEqual(result["rows"][0]["repo"], "owner/repo")
         self.assertIsNone(result["rows"][0]["pr"])
         self.assertEqual(result["coverage"]["openai"]["pr_lookup_failed_tokens"], 6)
+
+    def test_html_cli_renders_full_rows_and_daily_provider_series(self):
+        write_log(
+            self.root,
+            ".claude/projects/example/main.jsonl",
+            [claude("m", "r", 9, model="Claude <test>")],
+        )
+        write_log(
+            self.root,
+            ".codex/sessions/2026/11/28/rollout.jsonl",
+            [codex("turn_context", model="Codex test"), count(last=usage(10, 5, 3, 1))],
+        )
+        destination = self.root / "usage.html"
+        args = [
+            "token_usage.py",
+            "--since",
+            "2026-11-28",
+            "--until",
+            "2026-11-29",
+            "--split-at",
+            "2026-11-28T01:07:59.250+01:00",
+            "--group-by",
+            "provider",
+            "--top",
+            "1",
+            "--json",
+            "--html",
+            str(destination),
+        ]
+        with (
+            patch.object(report.Path, "home", return_value=self.root),
+            patch.object(report.sys, "argv", args),
+            patch.object(
+                report,
+                "git_origin",
+                side_effect=lambda cwd: "owner/repo" if cwd else None,
+            ),
+            patch.object(report, "default_branch", return_value="trunk"),
+            patch.object(
+                report,
+                "find_prs",
+                return_value=(
+                    [({"number": 1160, "title": "Stack <child>"}, [(None, None)])],
+                    "matched",
+                ),
+            ),
+            redirect_stdout(StringIO()) as stdout,
+        ):
+            report.main()
+
+        self.assertEqual(len(json.loads(stdout.getvalue())["intervals"][1]["rows"]), 1)
+        document = destination.read_text(encoding="utf-8")
+        for expected in (
+            "<svg",
+            'data-metric="total"',
+            'data-metric="uncached"',
+            "37 tokens · Anthropic",
+            "13 tokens · OpenAI",
+            "22 tokens · Anthropic",
+            "8 tokens · OpenAI",
+            "Claude &lt;test&gt;",
+            "Codex test",
+            'href="https://github.com/owner/repo/pull/1160"',
+            "Stack &lt;child&gt;",
+            "2026-11-28T01:07:59.250000+01:00",
+            "2026-11-28 01:07:59.250000+01:00",
+        ):
+            with self.subTest(expected=expected):
+                self.assertIn(expected, document)
 
     def branch_report(self, commands, usage):
         entries = [

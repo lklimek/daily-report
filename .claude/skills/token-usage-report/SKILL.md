@@ -20,6 +20,9 @@ python3 .claude/skills/token-usage-report/scripts/token_usage.py \
 - `--group-by` accepts `provider,model,effort,repo,pr,day`. The default omits
   `day`. `--top N` limits displayed rows and preserves full interval totals.
 - `--json` emits the same report as JSON. Use `--no-gh` to skip PR lookups.
+- `--html PATH` also writes a standalone dashboard. Its daily charts and full
+  provider, model, effort, repository and PR breakdown use the same period and
+  provider selection regardless of the stdout grouping or row limit.
 
 ## Methodology
 

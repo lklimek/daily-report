@@ -19,6 +19,8 @@ from typing import NamedTuple
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
+from token_usage_html import write_html
+
 WARSAW = ZoneInfo("Europe/Warsaw")
 PROVIDERS = ("anthropic", "openai")
 DEFAULT_GROUPS = ("provider", "model", "effort", "repo", "pr")
@@ -438,6 +440,11 @@ def pr_at(lookup, timestamp):
 
 
 def aggregate(entries, bounds, groups, providers, top, lookup_prs):
+    attributed = attribute_entries(entries, bounds, lookup_prs)
+    return summarize(attributed, bounds, groups, providers, top)
+
+
+def attribute_entries(entries, bounds, lookup_prs):
     repo_at = lru_cache(maxsize=None)(git_origin)
     from_url = lru_cache(maxsize=None)(github_repo)
     selected = []
@@ -457,12 +464,17 @@ def aggregate(entries, bounds, groups, providers, top, lookup_prs):
         keys = sorted(key for key in pr_keys if key[1] != defaults[key[0]])
         prs = dict(zip(keys, pool.map(find_prs, keys)))
 
-    intervals = [
-        Interval(start, end, providers) for start, end in zip(bounds, bounds[1:])
-    ]
     for index, entry, repo, key in selected:
         lookup = prs.get(key, (None, "unavailable" if lookup_prs else "skipped"))
         pr, status = pr_at(lookup, entry.timestamp)
+        yield index, entry, repo, pr, status
+
+
+def summarize(attributed, bounds, groups, providers, top):
+    intervals = [
+        Interval(start, end, providers) for start, end in zip(bounds, bounds[1:])
+    ]
+    for index, entry, repo, pr, status in attributed:
         intervals[index].add(entry, repo, pr, status, groups)
     return [interval.result(groups, top) for interval in intervals]
 
@@ -667,6 +679,9 @@ def main():
         "--top", type=int, metavar="N", help="limit grouped rows per interval"
     )
     parser.add_argument("--json", action="store_true", help="emit JSON instead of text")
+    parser.add_argument(
+        "--html", type=Path, metavar="PATH", help="also write an HTML report"
+    )
     parser.add_argument("--no-gh", action="store_true", help="skip PR lookups")
     args = parser.parse_args()
 
@@ -709,14 +724,35 @@ def main():
     if "openai" in providers:
         for path in sorted((home / ".codex/sessions").glob("*/*/*/*.jsonl")):
             entries.extend(codex_usage(path))
-    result["intervals"] = aggregate(
-        entries,
-        [since, *sorted(splits), until],
-        groups,
-        providers,
-        args.top,
-        not args.no_gh,
-    )
+    bounds = [since, *sorted(splits), until]
+    if args.html:
+        attributed = list(attribute_entries(entries, bounds, not args.no_gh))
+        result["intervals"] = summarize(attributed, bounds, groups, providers, args.top)
+        full_intervals = result["intervals"]
+        if groups != DEFAULT_GROUPS or args.top is not None:
+            full_intervals = summarize(
+                attributed, bounds, DEFAULT_GROUPS, providers, None
+            )
+        daily = defaultdict(Tokens)
+        for _, entry, *_ in attributed:
+            daily[entry.timestamp.astimezone(WARSAW).date(), entry.provider] += (
+                entry.tokens
+            )
+        try:
+            write_html(
+                args.html,
+                full_intervals,
+                daily,
+                [bound.astimezone(WARSAW) for bound in bounds],
+                datetime.now(WARSAW),
+                TOKEN_COLUMNS,
+            )
+        except OSError as error:
+            parser.exit(1, f"{parser.prog}: could not write HTML: {error}\n")
+    else:
+        result["intervals"] = aggregate(
+            entries, bounds, groups, providers, args.top, not args.no_gh
+        )
     if args.json:
         print(json.dumps(result, ensure_ascii=False, indent=2))
     else:
