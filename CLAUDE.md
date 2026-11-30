@@ -11,6 +11,14 @@ Daily GitHub PR report generator. Hybrid local-git + GraphQL architecture (4-pha
 
 **Prerequisites:** Python 3.8+, `gh` CLI (authenticated), `pyyaml`, optional `python-pptx` (for `--slides`), optional `anthropic` (for `--consolidate`)
 
+## Reporting skills
+
+- [monthly-hours-report](.claude/skills/monthly-hours-report/SKILL.md) estimates monthly hours and overtime from Claude Code and Codex activity.
+- [token-usage-report](.claude/skills/token-usage-report/SKILL.md) reports Claude Code and Codex token usage by model, project, or agent.
+- [weekly-presentation](.claude/skills/weekly-presentation/SKILL.md) turns PR activity into a standalone HTML slide deck.
+
+The installation uses symlinks in `~/.claude/skills` and `~/.codex/skills` that point to the skill directories in this checkout.
+
 ## Project Structure
 
 - `daily_report/` — main package, source code of the app
