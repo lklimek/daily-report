@@ -24,7 +24,9 @@ from token_usage_html import write_html
 WARSAW = ZoneInfo("Europe/Warsaw")
 PROVIDERS = ("anthropic", "openai")
 DEFAULT_GROUPS = ("provider", "model", "effort", "repo", "pr")
-GROUPS = (*DEFAULT_GROUPS, "day")
+GROUPS = (*DEFAULT_GROUPS, "day", "agent")
+ORCHESTRATOR = "(orchestrator)"
+UNNAMED_SUBAGENT = "(subagent)"
 CODEX_TYPES = (b'"session_meta"', b'"turn_context"', b'"token_count"')
 GITHUB_REPO = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+")
 BASE_BRANCH = re.compile(r"main|master|dev|develop|release/.+|v[0-9]+(?:\.[0-9]+)*-dev")
@@ -62,6 +64,14 @@ class Entry:
     branch: str | None = None
     origin: str | None = None
     recorded_url: str | None = None
+    agent_type: str | None = None
+    session: str | None = None
+
+    @property
+    def agent(self):
+        if self.provider == "openai":
+            return self.origin or "other"
+        return self.agent_type or ORCHESTRATOR
 
 
 def parse_time(value, require_zone=False):
@@ -133,12 +143,32 @@ def token_fields(usage, input_key, write_key, read_key):
     )
 
 
-def claude_usage(root):
+def matches_project(project, terms):
+    return not terms or any(term in (project or "").casefold() for term in terms)
+
+
+def claude_subagent_type(path):
+    sidecar = path.with_suffix(".meta.json")
+    if path.name.startswith("agent-") and not sidecar.is_symlink():
+        try:
+            meta = mapping(json.loads(sidecar.read_text(encoding="utf-8")))
+            return label(meta.get("agentType")) or UNNAMED_SUBAGENT
+        except (OSError, ValueError, RecursionError):
+            pass
+    return UNNAMED_SUBAGENT
+
+
+def claude_usage(root, project_terms=()):
     earliest = None
     messages = {}
     without_id = []
     paths = sorted((*root.glob("*/*.jsonl"), *root.glob("*/*/subagents/*.jsonl")))
     for path in paths:
+        parts = path.relative_to(root).parts
+        if path.is_symlink() or not matches_project(parts[0], project_terms):
+            continue
+        agent_type = ORCHESTRATOR if len(parts) == 2 else claude_subagent_type(path)
+        session = str(path)
         for record in records(path):
             timestamp = log_time(record)
             if timestamp is None:
@@ -168,6 +198,8 @@ def claude_usage(root):
                 or label(record.get("effort")),
                 cwd=label(record.get("cwd")),
                 branch=label(record.get("gitBranch")),
+                agent_type=agent_type,
+                session=session,
             )
             message_id = label(message.get("id"))
             if message_id is None:
@@ -253,10 +285,11 @@ class CodexCounter:
         return delta
 
 
-def codex_usage(path):
+def codex_usage(path, project_terms=()):
     session = {}
     context = {}
     counter = CodexCounter()
+    rollout = str(path)
     for record in records(path, CODEX_TYPES):
         kind = record.get("type")
         payload = mapping(record.get("payload"))
@@ -273,16 +306,24 @@ def codex_usage(path):
                 continue
             tokens = raw._replace(input=max(0, raw.input - raw.cache_read))
             git = mapping(session.get("git"))
+            cwd = label(session.get("cwd")) or label(context.get("cwd"))
+            recorded_url = label(git.get("repository_url"))
+            if not (
+                matches_project(cwd, project_terms)
+                or matches_project(recorded_url, project_terms)
+            ):
+                continue
             yield Entry(
                 timestamp=timestamp,
                 provider="openai",
                 tokens=tokens,
                 model=label(context.get("model")),
                 effort=label(context.get("effort")),
-                cwd=label(session.get("cwd")) or label(context.get("cwd")),
+                cwd=cwd,
                 branch=label(git.get("branch")),
                 origin=codex_origin(session),
-                recorded_url=label(git.get("repository_url")),
+                recorded_url=recorded_url,
+                session=label(session.get("id")) or rollout,
             )
 
 
@@ -486,6 +527,8 @@ class Interval:
         self.providers = {provider: Tokens() for provider in providers}
         self.origins = defaultdict(Tokens)
         self.rows = defaultdict(Tokens)
+        self.sessions = defaultdict(set)
+        self.usage_events = Counter()
         self.coverage = defaultdict(Counter)
         self.titles = {}
 
@@ -514,8 +557,13 @@ class Interval:
             repo=repo,
             pr=pr_key,
             day=entry.timestamp.astimezone(WARSAW).date().isoformat(),
+            agent=entry.agent,
         )
-        self.rows[tuple(dimensions[group] for group in groups)] += tokens
+        row_key = tuple(dimensions[group] for group in groups)
+        self.rows[row_key] += tokens
+        if "agent" in groups:
+            self.sessions[row_key].add((entry.provider, entry.session))
+            self.usage_events[row_key] += 1
 
     def result(self, groups, top):
         rows = []
@@ -529,6 +577,11 @@ class Interval:
                     "number": number,
                     "title": self.titles[repo, number],
                 }
+            if "agent" in groups:
+                row.update(
+                    sessions=len(self.sessions[key]),
+                    usage_events=self.usage_events[key],
+                )
             rows.append(dict(row, **self.rows[key].as_dict()))
 
         coverage = {}
@@ -593,6 +646,9 @@ def text_cell(value):
 
 def render_text(result):
     groups = result["group_by"]
+    columns = TOKEN_COLUMNS
+    if "agent" in groups:
+        columns += (("sessions", "Sessions"), ("usage_events", "Usage events"))
     lines = ["Token usage (Europe/Warsaw, end exclusive)"]
     if "claude_earliest_timestamp" in result:
         earliest = result["claude_earliest_timestamp"] or "none found"
@@ -617,8 +673,13 @@ def render_text(result):
             for index, name in enumerate(header)
         ]
         numeric_widths = [
-            max(len(name), *(len(f"{totals[key]:,}") for _, totals in table))
-            for key, name in TOKEN_COLUMNS
+            max(
+                [
+                    len(name),
+                    *(len(f"{totals[key]:,}") for _, totals in table if key in totals),
+                ]
+            )
+            for key, name in columns
         ]
 
         def format_row(cells, numbers):
@@ -630,9 +691,12 @@ def render_text(result):
                 ]
             )
 
-        lines.append(format_row(header, [name for _, name in TOKEN_COLUMNS]))
+        lines.append(format_row(header, [name for _, name in columns]))
         lines.extend(
-            format_row(cells, [f"{totals[key]:,}" for key, _ in TOKEN_COLUMNS])
+            format_row(
+                cells,
+                [f"{totals[key]:,}" if key in totals else "" for key, _ in columns],
+            )
             for cells, totals in table
         )
         if len(interval["rows"]) < interval["row_count"]:
@@ -649,6 +713,60 @@ def render_text(result):
             )
             lines.append(f"{provider} missing coverage: effort {effort}, PR {pr}")
     return "\n".join(lines) + "\n"
+
+
+def compact_count(count):
+    if count >= 1_000_000_000:
+        return f"{count / 1_000_000_000:.1f}B"
+    if count >= 1_000_000:
+        return f"{count / 1_000_000:.1f}M"
+    if count >= 1_000:
+        return f"{count / 1_000:.0f}K"
+    return str(count)
+
+
+def presentation_lines(entries):
+    sessions = {(entry.provider, entry.session) for entry in entries}
+    agents = {(entry.provider, entry.agent) for entry in entries}
+    ranked = Counter()
+    named_sessions = defaultdict(set)
+    for entry in entries:
+        if entry.provider == "anthropic" and entry.agent not in (
+            ORCHESTRATOR,
+            UNNAMED_SUBAGENT,
+        ):
+            ranked[entry.agent] += entry.tokens.input + entry.tokens.output
+            named_sessions[entry.agent].add(entry.session)
+
+    total = sum(entry.tokens.total for entry in entries)
+    lines = [
+        f"{len(sessions)} sessions · {compact_count(len(entries))} usage events · "
+        f"{compact_count(total)} tokens · {len(agents)} agent types"
+    ]
+    top = []
+    for agent in sorted(ranked, key=lambda agent: (-ranked[agent], agent))[:3]:
+        name = text_cell(agent.split(":")[-1])
+        count = len(named_sessions[agent])
+        top.append(f"{name} ({count} {'session' if count == 1 else 'sessions'})")
+    if top:
+        lines.append("Top: " + ", ".join(top))
+    return lines
+
+
+def render_presentation(entries, bounds):
+    buckets = [[] for _ in bounds[1:]]
+    for entry in entries:
+        if bounds[0] <= entry.timestamp < bounds[-1]:
+            buckets[bisect_right(bounds, entry.timestamp) - 1].append(entry)
+    intervals = []
+    for index, bucket in enumerate(buckets):
+        lines = presentation_lines(bucket)
+        if len(buckets) > 1:
+            lines.insert(
+                0, f"{warsaw_time(bounds[index])} to {warsaw_time(bounds[index + 1])}"
+            )
+        intervals.append("\n".join(lines))
+    return "\n\n".join(intervals)
 
 
 def main():
@@ -670,6 +788,10 @@ def main():
         "--provider", choices=PROVIDERS, help="report a single provider"
     )
     parser.add_argument(
+        "--projects",
+        help="filter project paths or recorded repo URLs (terms separated by |)",
+    )
+    parser.add_argument(
         "--group-by",
         default=",".join(DEFAULT_GROUPS),
         metavar="FIELDS",
@@ -678,7 +800,17 @@ def main():
     parser.add_argument(
         "--top", type=int, metavar="N", help="limit grouped rows per interval"
     )
-    parser.add_argument("--json", action="store_true", help="emit JSON instead of text")
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument(
+        "--format", choices=("text", "json", "presentation"), default="text"
+    )
+    output.add_argument(
+        "--json",
+        dest="format",
+        action="store_const",
+        const="json",
+        help="shorthand for --format json",
+    )
     parser.add_argument(
         "--html", type=Path, metavar="PATH", help="also write an HTML report"
     )
@@ -715,15 +847,20 @@ def main():
         parser.error("top must be positive")
 
     providers = (args.provider,) if args.provider else PROVIDERS
+    project_terms = tuple(
+        term.strip().casefold()
+        for term in (args.projects or "").split("|")
+        if term.strip()
+    )
     home = Path.home()
     result = {"timezone": WARSAW.key, "group_by": groups, "pr_lookup": not args.no_gh}
     entries = []
     if "anthropic" in providers:
-        entries, earliest = claude_usage(home / ".claude/projects")
+        entries, earliest = claude_usage(home / ".claude/projects", project_terms)
         result["claude_earliest_timestamp"] = warsaw_time(earliest)
     if "openai" in providers:
         for path in sorted((home / ".codex/sessions").glob("*/*/*/*.jsonl")):
-            entries.extend(codex_usage(path))
+            entries.extend(codex_usage(path, project_terms))
     bounds = [since, *sorted(splits), until]
     if args.html:
         attributed = list(attribute_entries(entries, bounds, not args.no_gh))
@@ -749,12 +886,14 @@ def main():
             )
         except OSError as error:
             parser.exit(1, f"{parser.prog}: could not write HTML: {error}\n")
-    else:
+    elif args.format != "presentation":
         result["intervals"] = aggregate(
             entries, bounds, groups, providers, args.top, not args.no_gh
         )
-    if args.json:
+    if args.format == "json":
         print(json.dumps(result, ensure_ascii=False, indent=2))
+    elif args.format == "presentation":
+        print(render_presentation(entries, bounds))
     else:
         print(render_text(result), end="")
 

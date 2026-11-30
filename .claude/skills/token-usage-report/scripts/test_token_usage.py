@@ -74,6 +74,149 @@ class TokenUsageTests(unittest.TestCase):
         self.addCleanup(scratch.cleanup)
         self.root = Path(scratch.name)
 
+    def run_cli(self, *args):
+        with (
+            patch.object(report.Path, "home", return_value=self.root),
+            patch.object(report.sys, "argv", ["token_usage.py", *args]),
+            patch.object(report, "git_origin", return_value=None),
+            redirect_stdout(StringIO()) as stdout,
+        ):
+            report.main()
+        return stdout.getvalue()
+
+    def test_group_by_agent_uses_claude_sidecars_and_codex_thread_origins(self):
+        project = self.root / ".claude/projects/example"
+        write_log(project, "main.jsonl", [claude("main", "r1", 1)])
+        for agent, metadata in (
+            ("named", '{"agentType": "plugin:builder"}'),
+            ("missing", None),
+            ("corrupt", "broken json"),
+            ("empty", "{}"),
+        ):
+            transcript = write_log(
+                project, f"main/subagents/agent-{agent}.jsonl", [claude(agent, "r", 2)]
+            )
+            if metadata is not None:
+                transcript.with_suffix(".meta.json").write_text(metadata)
+        codex_root = self.root / ".codex/sessions/2026/11/28"
+        for name, metadata in (
+            ("tui", {"source": "cli", "thread_source": "user"}),
+            ("exec", {"originator": "codex_exec", "thread_source": "user"}),
+            ("subagent", {"source": {"subagent": {"thread_spawn": {}}}}),
+            ("guardian", {"thread_source": "guardian_review"}),
+        ):
+            write_log(
+                codex_root,
+                f"{name}.jsonl",
+                [codex("session_meta", **metadata), count(last=usage(10, 5, 2, 1))],
+            )
+
+        result = json.loads(
+            self.run_cli(
+                "--since",
+                "2026-11-28",
+                "--until",
+                "2026-11-29",
+                "--group-by",
+                "provider,agent",
+                "--no-gh",
+                "--json",
+            )
+        )
+
+        rows = result["intervals"][0]["rows"]
+        self.assertEqual(
+            {(row["provider"], row["agent"]): row["total"] for row in rows},
+            {
+                ("anthropic", "(orchestrator)"): 29,
+                ("anthropic", "plugin:builder"): 30,
+                ("anthropic", "(subagent)"): 90,
+                ("openai", "human_tui"): 12,
+                ("openai", "codex_exec"): 12,
+                ("openai", "subagent"): 12,
+                ("openai", "guardian_review"): 12,
+            },
+        )
+        unnamed = next(row for row in rows if row["agent"] == "(subagent)")
+        self.assertEqual((unnamed["sessions"], unnamed["usage_events"]), (3, 3))
+
+    def test_presentation_counts_in_range_usage_and_names_top_claude_agents(self):
+        project = self.root / ".claude/projects/example"
+        write_log(project, "main.jsonl", [claude("main", "r1", 0)])
+        builder = write_log(
+            project,
+            "main/subagents/agent-1.jsonl",
+            [
+                claude("build", "r2", 1),
+                claude("build", "r2", 6),
+                claude("extra", "r3", 2),
+            ],
+        )
+        builder.with_suffix(".meta.json").write_text('{"agentType": "plugin:builder"}')
+        write_log(project, "main/subagents/agent-2.jsonl", [claude("anon", "r4", 4)])
+        write_log(
+            project, "late.jsonl", [claude("late", "r5", 2, "2026-11-28T23:00:00Z")]
+        )
+        write_log(
+            self.root,
+            ".codex/sessions/2026/11/28/rollout.jsonl",
+            [codex("session_meta", source="cli"), count(last=usage(10, 5, 2, 1))],
+        )
+
+        summary = self.run_cli(
+            "--since",
+            "2026-11-28",
+            "--until",
+            "2026-11-29",
+            "--format",
+            "presentation",
+            "--no-gh",
+        )
+
+        self.assertEqual(
+            summary.splitlines(),
+            [
+                "4 sessions · 5 usage events · 136 tokens · 4 agent types",
+                "Top: builder (1 session)",
+            ],
+        )
+
+    def test_project_filter_matches_any_case_insensitive_term(self):
+        for project in ("my-Example", "second", "ignored"):
+            write_log(
+                self.root,
+                f".claude/projects/{project}/main.jsonl",
+                [claude(project, "r", 1)],
+            )
+        write_log(
+            self.root,
+            ".codex/sessions/2026/11/28/rollout.jsonl",
+            [
+                codex("session_meta", cwd="/projects/Second"),
+                count(last=usage(10, 5, 2, 1)),
+            ],
+        )
+
+        result = json.loads(
+            self.run_cli(
+                "--since",
+                "2026-11-28",
+                "--until",
+                "2026-11-29",
+                "--projects",
+                " example | SECOND ",
+                "--group-by",
+                "provider",
+                "--format",
+                "json",
+                "--no-gh",
+            )
+        )
+
+        totals = result["intervals"][0]["provider_totals"]
+        self.assertEqual(totals["anthropic"]["total"], 58)
+        self.assertEqual(totals["openai"]["total"], 12)
+
     def test_claude_dedupes_streaming_records_and_cross_file_copies(self):
         last_stamp = "2026-11-28T00:08:02Z"
         write_log(

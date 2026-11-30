@@ -8,6 +8,14 @@ A CLI tool for daily standups. If your team reports progress every day on Slack 
 - **Fast hybrid engine** — combines local git history with GitHub GraphQL API for speed
 - **Flexible date ranges** — single day, date range, or default to today
 
+## Reporting skills
+
+- [monthly-hours-report](.claude/skills/monthly-hours-report/SKILL.md) estimates monthly hours and overtime from Claude Code and Codex activity.
+- [token-usage-report](.claude/skills/token-usage-report/SKILL.md) reports Claude Code and Codex token usage by model, project, or agent.
+- [weekly-presentation](.claude/skills/weekly-presentation/SKILL.md) turns PR activity into a standalone HTML slide deck.
+
+To install, symlink each skill directory from this checkout into `~/.claude/skills` and `~/.codex/skills`.
+
 ## Prerequisites
 
 - Python 3.8+
