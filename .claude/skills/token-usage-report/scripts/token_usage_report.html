@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Token usage report</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f9;
+    --surface: #ffffff;
+    --ink: #191919;
+    --muted: #666666;
+    --grid: #e7e7e7;
+    --axis: #c2c2c2;
+    --series-1: #257de0;
+    --series-2: #e76624;
+    --link: #1757ac;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --page: #0b0b0b;
+      --surface: #191919;
+      --ink: #efefef;
+      --muted: #9c9c9c;
+      --grid: #303030;
+      --axis: #474747;
+      --series-1: #338ced;
+      --series-2: #e76624;
+      --link: #84b9f3;
+    }
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--page);
+    color: var(--ink);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  main { width: min(100% - 2rem, 74rem); margin: 0 auto; padding: 2.5rem 0 4rem; }
+  h1, h2, h3, p { margin: 0; }
+  h1 { font-size: clamp(2rem, 5vw, 3.25rem); line-height: 1.1; letter-spacing: -.045em; }
+  h2 { font-size: 1.15rem; letter-spacing: -.015em; }
+  h3 { font-size: .93rem; }
+  a { color: var(--link); }
+  header { display: grid; gap: .45rem; padding-bottom: 1.4rem; border-bottom: 1px solid var(--grid); }
+  .period { display: flex; align-items: center; flex-wrap: wrap; gap: 0 .5rem; }
+  .period time, .meta time { white-space: nowrap; }
+  .range-separator, .meta, .interval .period, dt, summary span { color: var(--muted); }
+  .meta { font-size: .84rem; }
+  .section { margin-top: 1.65rem; }
+  .section > h2 { margin-bottom: .7rem; }
+  .intervals { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: .8rem; }
+  .panel, .interval {
+    min-width: 0;
+    background: var(--surface);
+    border: 1px solid var(--grid);
+    border-radius: 12px;
+    padding: 1rem;
+  }
+  .interval .period { font-size: .79rem; margin: .2rem 0 .85rem; }
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; margin: 0; gap: .5rem; }
+  .tile { border-radius: 6px; padding: .45rem .55rem; background: var(--page); }
+  dt { font-size: .75rem; }
+  dd { margin: 0; font-size: 1.25rem; font-weight: 650; letter-spacing: -.02em; }
+  .metric {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .15rem 1rem;
+    border: 0;
+    padding: 0;
+    margin: .6rem 0 .85rem;
+  }
+  .metric legend { padding: 0; color: var(--muted); font-size: .78rem; }
+  .metric label { cursor: pointer; min-height: 24px; }
+  .metric input { margin: 0 .2rem 0 0; accent-color: var(--link); }
+  .legend { display: flex; flex-wrap: wrap; gap: .25rem 1rem; color: var(--muted); font-size: .82rem; }
+  .legend span { display: inline-flex; gap: .35rem; align-items: center; }
+  .swatch { width: 12px; height: 8px; border-radius: 2px; background: var(--mark); }
+  .split-key { width: 12px; border-top: 1px dashed var(--muted); }
+  .mark, .swatch { --mark: var(--series-1); }
+  .openai { --mark: var(--series-2); }
+  .mark { fill: var(--mark); }
+  .scroll { overflow-x: auto; }
+  .daily-plot { margin-top: .45rem; }
+  svg { display: block; }
+  .daily-plot > svg, .rank-list li > svg { width: 100%; }
+  .daily-plot text { fill: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .daily-plot .series-label {
+    text-anchor: middle;
+    dominant-baseline: central;
+    font-size: 11px;
+    font-weight: 700;
+    fill: #0b0b0b;
+  }
+  .grid, .baseline, .split-rule { vector-effect: non-scaling-stroke; }
+  .grid { stroke: var(--grid); }
+  .baseline { stroke: var(--axis); }
+  .split-rule { stroke: var(--muted); stroke-dasharray: 4 3; }
+  [data-tip]:is(:hover, :focus-visible) .mark { opacity: .72; }
+  .daily-stack:focus-visible rect { stroke: var(--ink); stroke-width: 1px; }
+  .rankings { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .8rem; align-items: start; }
+  .rank-list { list-style: none; margin: .8rem 0 0; padding: 0; }
+  .rank-list li {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: .2rem .6rem;
+    padding: .3rem 0;
+    align-items: baseline;
+    overflow-wrap: anywhere;
+    font-size: .82rem;
+  }
+  .rank-list li svg { grid-column: 1 / -1; }
+  .rank-list rect { width: calc(100% + 4px); }
+  .amount { font-weight: 600; font-variant-numeric: tabular-nums; }
+  details { margin-top: .6rem; }
+  summary { cursor: pointer; font-weight: 600; }
+  summary span { font-weight: 400; }
+  details .scroll { margin-top: .5rem; }
+  table { width: 100%; border-collapse: collapse; font-size: .83rem; }
+  th, td { padding: .5rem .65rem; border-bottom: 1px solid var(--grid); text-align: start; }
+  th { white-space: nowrap; }
+  td[data-value], .daily-table td { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .grouped td:nth-child(2), .grouped td:nth-child(4), .grouped td:nth-child(5) { min-width: 9.5rem; overflow-wrap: anywhere; }
+  .grouped tbody tr:nth-child(even), .daily-table tbody tr:nth-child(even) { background: var(--page); }
+  th button {
+    padding: .3rem 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+  th button::after { content: " ↕"; color: var(--muted); }
+  [aria-sort="ascending"] button::after { content: " ↑"; }
+  [aria-sort="descending"] button::after { content: " ↓"; }
+  #tooltip {
+    position: fixed;
+    pointer-events: none;
+    z-index: 1;
+    padding: .5rem .65rem;
+    border: 1px solid var(--axis);
+    border-radius: 6px;
+    background: var(--surface);
+    max-width: min(19rem, 100% - 1rem);
+    font-size: .8rem;
+    overflow-wrap: anywhere;
+  }
+  #tooltip p { color: var(--muted); }
+  #tooltip strong { color: var(--ink); }
+
+  @media (forced-colors: active), print {
+    .daily-plot, .swatch { forced-color-adjust: none; }
+    .texture-base { fill: Canvas; }
+    .texture-line { stroke: CanvasText; }
+    [data-metric="total"] .anthropic { fill: url(#total-anthropic); }
+    [data-metric="total"] .openai { fill: url(#total-openai); }
+    [data-metric="uncached"] .anthropic { fill: url(#uncached-anthropic); }
+    [data-metric="uncached"] .openai { fill: url(#uncached-openai); }
+    .swatch { background: repeating-linear-gradient(45deg, Canvas 0 3px, CanvasText 3px 4px); }
+    .swatch.openai { background: repeating-linear-gradient(135deg, Canvas 0 3px, CanvasText 3px 4px); }
+    .daily-plot .series-label {
+      fill: CanvasText;
+      stroke: Canvas;
+      stroke-width: 3px;
+      paint-order: stroke;
+    }
+  }
+
+  @media (max-width: 50rem) {
+    .rankings { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 30rem) {
+    main { width: calc(100% - 1.25rem); padding-top: 1.5rem; }
+    .panel, .interval { padding: .8rem; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Token usage report</h1>
+    <p class="period">$period</p>
+    <p class="meta">Europe/Warsaw · End exclusive · Generated $generated</p>
+  </header>
+  <section class="section" aria-labelledby="interval-heading">
+    <h2 id="interval-heading">Interval totals</h2>
+    <div class="intervals">$intervals</div>
+  </section>
+  <section class="section panel" aria-labelledby="daily-heading">$daily</section>
+  <div class="section rankings">$ranked</div>
+  <section class="section panel" aria-labelledby="rows-heading">
+    <h2 id="rows-heading">Grouped rows</h2>
+    <p class="meta">Reasoning tokens are included in output.</p>
+    $table
+  </section>
+</main>
+<div id="tooltip" hidden aria-hidden="true"></div>
+<script>
+  document.querySelectorAll("input[name=metric]").forEach(input => {
+    input.addEventListener("change", () => {
+      const selected = document.querySelector('[data-metric="' + input.value + '"]');
+      const current = document.querySelector("[data-metric]:not([hidden])");
+      const position = current.scrollLeft;
+      current.hidden = true;
+      selected.hidden = false;
+      selected.scrollLeft = position;
+    });
+  });
+
+  const tooltip = document.querySelector("#tooltip");
+  function showTooltip(event, mark) {
+    const [category, ...lines] = mark.dataset.tip.split("\n");
+    tooltip.textContent = category;
+    for (const line of lines) {
+      const [value, label] = line.split(" · ");
+      const row = document.createElement("p");
+      const number = document.createElement("strong");
+      number.textContent = value;
+      row.append(number, label ? " · " + label : "");
+      tooltip.append(row);
+    }
+    const markBox = mark.getBoundingClientRect();
+    const x = event.type === "focus" ? markBox.left + markBox.width / 2 : event.clientX;
+    const y = event.type === "focus" ? markBox.top : event.clientY;
+    tooltip.hidden = false;
+    const maxX = document.documentElement.clientWidth - tooltip.offsetWidth - 6;
+    tooltip.style.left = Math.max(6, Math.min(x + 12, maxX)) + "px";
+    const below = y + 14;
+    const above = y - tooltip.offsetHeight - 8;
+    tooltip.style.top = (below + tooltip.offsetHeight < window.innerHeight ? below : Math.max(6, above)) + "px";
+  }
+
+  for (const mark of document.querySelectorAll("[data-tip]")) {
+    for (const type of ["pointerenter", "pointermove", "focus"]) {
+      mark.addEventListener(type, event => showTooltip(event, mark));
+    }
+    for (const type of ["pointerleave", "blur"]) {
+      mark.addEventListener(type, () => { tooltip.hidden = true; });
+    }
+  }
+
+  const collator = new Intl.Collator("en", {numeric: true});
+  for (const table of document.querySelectorAll("table.grouped")) {
+    const headers = table.tHead.rows[0].cells;
+    const body = table.tBodies[0];
+    for (const header of headers) {
+      header.querySelector("button").addEventListener("click", () => {
+        const index = header.cellIndex;
+        const rows = Array.from(body.rows);
+        const numeric = rows[0].cells[index].hasAttribute("data-value");
+        const previous = header.getAttribute("aria-sort");
+        const descending = previous ? previous === "ascending" : numeric;
+        for (const other of headers) other.removeAttribute("aria-sort");
+        header.setAttribute("aria-sort", descending ? "descending" : "ascending");
+        const key = row => {
+          const cell = row.cells[index];
+          return numeric ? BigInt(cell.dataset.value) : (cell.dataset.sort || cell.textContent);
+        };
+        rows.sort((left, right) => {
+          const a = key(left);
+          const b = key(right);
+          const result = numeric ? Number(a > b) - Number(a < b) : collator.compare(a, b);
+          return descending ? -result : result;
+        });
+        body.append(...rows);
+      });
+    }
+  }
+</script>
+</body>
+</html>

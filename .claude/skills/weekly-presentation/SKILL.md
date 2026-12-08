@@ -46,7 +46,7 @@ Then read both files and treat the union as the input for Phase 2. Deduplicate P
 - **Exclude stale PRs**: Only include PRs that had actual activity (commits, reviews, status changes) within the date range. PRs that were merely open/waiting with no activity during the period must be excluded — they clutter the presentation with non-progress.
 - Skip if report output is already provided for both identities.
 
-### Phase 1b: Gather Issue Stats (optional)
+### Phase 1b: Gather Closing Slide Stats (optional)
 
 Use GitHub API (`search_issues`) to get issue counts for the primary repo:
 
@@ -60,6 +60,15 @@ Current open:       list_issues state=OPEN → totalCount
 Derive: `open_before = current_open - created_after_period + closed_after_period` (approximate from API counts).
 
 Use for the closing slide waterfall chart when issue tracking is more relevant than AI agent stats.
+
+When using agent stats on the closing slide, run the token usage report from the repository root:
+
+```bash
+python3 .claude/skills/token-usage-report/scripts/token_usage.py \
+  --since 2026-11-18 --until 2026-12-02 --format presentation --no-gh
+```
+
+Set `--since` to the report's `--from` date and `--until` to the day after its inclusive `--to` date. Use the summary and optional `Top` line as slide copy. Add `--provider anthropic` for a Claude-only summary.
 
 ### Phase 1c: Read Every PR Body (mandatory)
 
@@ -630,4 +639,3 @@ Use `two-col` or `three-col` grid. Mix donut and waterfall charts based on data.
 
 - `assets/presentation-template.html` — HTML/CSS/JS skeleton with `{{TITLE}}` and `{{SLIDES}}` placeholders
 - `presentations/assets/` — shared Dash brand SVGs (CC BY 4.0 from dash.org/brand-guidelines)
-- `scripts/agent_stats.py` — AI agent usage stats miner (reads `~/.claude/` session data)
