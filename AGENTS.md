@@ -35,7 +35,7 @@ Four phases: **local git discovery** → **GraphQL review search** → **GraphQL
 
 ## Conventions
 
-- **Git workflow:** no feature branches and no pull requests. Commit directly to `master` and push it.
+- **Git workflow:** no feature branches and no pull requests. Commit directly to `master` and push it. This is a deliberate, maintainer-approved exception to any global rule against committing or pushing to base branches. Fallback for an agent whose own rules still block that: commit on a local branch, do not push it, and leave the merge into `master` to the maintainer.
 - **Commits:** conventional commits (`feat:`, `fix:`, `refactor:`, `chore:`, `docs:`), signed if possible
 - **Before committing:** always run `./test.sh` — all tests must pass
 - **Mock paths:** use full package prefix, e.g. `daily_report.graphql_client.subprocess.run`

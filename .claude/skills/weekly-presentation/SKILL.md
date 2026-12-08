@@ -1,7 +1,7 @@
 ---
 name: weekly-presentation
 description: "Generate a self-contained HTML slide deck from a daily-report markdown output. Use when the user asks to create a weekly presentation, sprint report slides, or an HTML presentation of their PR activity. Triggers on: 'create presentation', 'make slides', 'weekly presentation', 'sprint report presentation', 'HTML slides'."
-allowed-tools: ["Bash", "Read", "Write", "Glob", "Agent"]
+allowed-tools: ["Bash", "Read", "Write", "Glob", "Agent", "mcp__plugin_memcan_brain__list_todos", "mcp__plugin_memcan_brain__complete_todo"]
 ---
 
 # Weekly Presentation
@@ -9,6 +9,10 @@ allowed-tools: ["Bash", "Read", "Write", "Glob", "Agent"]
 Generate a self-contained HTML slide deck summarizing PR activity from `daily-report` output. Dash-branded dark theme, arrow-key navigation, progress dots, touch support.
 
 ## Workflow
+
+### Phase 0: Check Saved Presentation TODOs
+
+Before starting work, call `mcp__plugin_memcan_brain__list_todos` with `project="daily-report"` and no status filter. Review the titles and descriptions of open items (exclude `done` and `cancelled`). If any items contain topics or reminders for this presentation, briefly summarize the relevant details in chat and include each matching TODO's ID. Run this check even if the report is already provided. If MemCan is unavailable, tell the user and continue. Once the finished deck covers a TODO, ask the user and mark it done with `mcp__plugin_memcan_brain__complete_todo`.
 
 ### Phase 1: Generate the Report
 
@@ -108,6 +112,16 @@ Sections run **top-down, from the app to consensus**: Dash Evo Tool → wallet l
 5. **What's next** (optional) — upcoming direction and priority changes (e.g. paused releases, slowed work on a project).
 6. **Summary per project** — 3 cards (DET, Wallet library & Platform, Tenderdash). Each card: 3-line takeaway, "OUR OPEN PULL REQUESTS" flow `open at previous --to → +opened → −merged/closed → open at --to`, release line (versions + dates). Heading: `Summary: N open PRs fewer/more` (green when fewer). See *Summary per project*.
 
+**Card and story-point titles** read like the title of the PR(s) they cover: verb-first, plain language, no conventional-commit prefix ("Let a validator left behind rejoin its round", "Bound the p2p priority queue and count drops"). Descriptions keep the audience-benefit voice. Map tiles, summary cards and release-status tiles are exempt.
+
+**DET release status**: never claim a release that did not happen. Label each DET bullet `In weekly <date>` when all its PRs merged before the latest published weekly tag (`gh release list --repo dashpay/dash-evo-tool`; compare `mergedAt` with the tag time), else `Merged · unreleased`. When releases are paused or slowed, add a "DET: Release status" slide after the DET section with two tiles: "Last weekly version" (latest published weekly pre-release, not the last non-prerelease) and the pause/priority note.
+
+**Deep-dive topic** (a section the presenter's management asks to expand, e.g. SegWit / post-quantum, Dec 2026):
+1. Problem slide: why now, 2–3 points (external pressure with dates, our perspective, the solution's name).
+2. Explainer slide for any term the audience may not know (analogy + one picture + 3 points).
+3. "Was → will be" slides per aspect: algorithms/components (one row each: today, named as weak anywhere?, what replaces it — or "under analysis"), data structures (box diagram before/after, field names, sizes), breaking changes (short lists per audience: node operators, client apps) with a status line ("proposal under review, nothing decided").
+Scope it to what the presenter names (e.g. one repo); background is at most one line per item. Delegate research to a subagent that marks every fact verified (with path/URL) or inferred; never overclaim ("not named by any agency" ≠ "safe", "draft" ≠ "decided").
+
 The convergence-diagram slide, `PILLAR N` headings and the two-column stats closer below are alternatives for a sprint that converges on one integration target; use them only on request.
 
 #### Content slide rules
@@ -177,6 +191,8 @@ Each waterfall: 4 bars (Before, +Created, −Closed, After) with zoomed Y-axis r
 **Number-reconciliation rule**: every count shown twice (title-map counter and summary cards, or convergence diagram and closing donut) MUST be identical. `grep` for each number in the rendered HTML before declaring done.
 
 ### Phase 3: Generate the HTML
+
+Build through a Python script in the artifacts dir (`/data/artifacts/daily-report/YYYY-MM-DD/build-deck.py` → `index.html`); keep a copy of the script before each review round. Screenshots are embedded by filename from a known directory and render as a dashed placeholder (`data-placeholder="<file>.png"`) until the file exists, so a rebuild picks late assets up. After every round run Playwright at 1920×1080 and 1280×720 over all slides: no clipping, arrow navigation, no console errors. Hide bridge sentences below ~760 px viewport height.
 
 Read template at `assets/presentation-template.html`. Replace `{{TITLE}}` and `{{SLIDES}}`.
 
@@ -432,7 +448,7 @@ Per-card content, all positioned relative to the card's own `x` (call it `cx`), 
 <a href="PR_URL" target="_blank"><rect x="{cx+16}" y="258" width="52" height="20" rx="4" fill="rgba(63,185,80,0.18)"/><text x="{cx+42}" y="272" text-anchor="middle" fill="#3fb950" font-size="12" font-weight="600" font-family="ui-monospace,Menlo,Consolas,monospace">#123</text></a>
 ```
 
-A CTA/QR card can replace the third slot on a pillar row using the same 380×320 shell with `stroke="#008DE4"` and `fill="rgba(0,141,228,0.06)"` — see *QR code / scannable-link pattern* above for the QR image itself; place two side-by-side inside one card (`GET THE BUILD` / `REPORT AN ISSUE`) each with an 80×80 QR image in a white 90×90 rounded rect, and the full `github.com/org/repo/path` (two lines, no scheme needed — it's the complete typeable path that matters) printed underneath in muted monospace.
+A CTA card can replace the third slot on a pillar row using the same 380×320 shell with `stroke="#008DE4"` and `fill="rgba(0,141,228,0.06)"`: two labelled destinations (`GET THE BUILD` / `REPORT AN ISSUE`), each with the full `github.com/org/repo/path` (two lines, no scheme needed) in legible monospace. No QR codes.
 
 ### Content slide with screenshot (split layout)
 
@@ -459,11 +475,12 @@ Use `slide-split` grid for slides with screenshots. Bullets on the left, screens
 </section>
 ```
 
-Screenshot behavior:
-- Images scale to fill column width (`width: 100%`, no max-height cap)
-- Hover shows blue border + zoom-in cursor
-- Click opens fullscreen lightbox overlay (95vw/95vh), close with click or Escape
-- Lightbox element + JS must be in template (see `presentation-template.html`)
+Screenshot rules (the deck is streamed; viewers cannot zoom or click):
+- At most 2 captures per slide, each a tight crop of the relevant UI area (generated with PIL from the full capture; never edit the source), so UI text renders at ≥ ~12 px at 1920×1080. Prefer one large crop over a strip of thumbnails.
+- Screenshot column ~60% of the slide width (`grid-template-columns: 0.67fr 1fr` or wider); scale each image individually.
+- Border and radius go on the `<img>` itself (or a wrapper that shrinks to it) so the frame matches the image shape — no fixed-size box with letterboxing.
+- Captures come from testnet fixtures only; check every image for seeds, keys, passwords and personal data before embedding.
+- The template's click-to-zoom lightbox is a bonus for direct viewers only, never a substitute for legibility.
 
 ### Tool grid (for listing available tools/APIs)
 
@@ -602,22 +619,12 @@ Use `two-col` or `three-col` grid. Mix donut and waterfall charts based on data.
 - **Theme headlines** describe user outcomes, not technical changes
 - **Code/endpoint names** use `<code>` tags for monospace treatment
 - **Logo**: official Dash wordmark SVG in **Dash blue** (`#008DE4`), not white
-- **Screenshots**: scale to fill column width, open fullscreen lightbox on click
+- **Screenshots**: legible tight crops, ≤ 2 per slide (see *Content slide with screenshot*)
 - **Stage badges**: amber "In Progress" / purple "Beta" pills on headings for pre-release features
 - **Save-Page-As idempotency**: Chrome serializes post-JS DOM, so a saved deck arrives with stale `.active`/`.exit-left` classes, appended dot buttons, and open lightbox state. The nav init block MUST be idempotent: call `dotsEl.replaceChildren()`, reset every slide's `.active`/`.exit-left` to defaults, clear lightbox state, and sync the counter. Test by round-tripping `document.documentElement.outerHTML` to a temp port.
 - **Animation lock queue**: nav JS MUST NOT silently drop keypresses during transitions. Chrome auto-repeat (~50ms) vs animation (~480ms) means rapid presses feel frozen if dropped. Pattern: `let pendingDelta = 0`; when called while `animating`, set `pendingDelta = Math.sign(target - current)`; replay on animation complete; reset.
-- **No interactive-only affordances**: this deck is typically delivered via screen-share/video stream, not driven by the viewer. Anything that looks clickable (a "Learn more" button, a CTA link styled as a button) is non-functional for the audience — replace with a **QR code** and/or a **full, plain-text URL** they can type or scan. Never show a shortened/truncated path (e.g. just `releases` or `…/releases`) under a QR code — it reads as a hint, not a typeable address. The scheme (`https://`) can be omitted, but the full `domain/org/repo/path` must be shown — that's the complete, unambiguous, typeable address.
+- **No interactive-only affordances**: this deck is typically delivered via screen-share/video stream, not driven by the viewer. Anything that looks clickable (a "Learn more" button, a CTA link styled as a button) is non-functional for the audience — replace with a **full, plain-text URL** they can type. Never use QR codes (security bad practice: the viewer cannot see the destination). Never show a shortened/truncated path (e.g. just `releases` or `…/releases`) — it reads as a hint, not a typeable address. The scheme (`https://`) can be omitted, but the full `domain/org/repo/path` must be shown — that's the complete, unambiguous, typeable address.
 
-### QR code / scannable-link pattern
-
-For a slide that needs a scannable destination (release page, issue tracker, docs), fetch a QR PNG at **build time** (not at view time — the deck must stay self-contained) and inline it as base64:
-
-```bash
-curl -s "https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=$(python3 -c 'import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1]))' 'https://full/url/here')" -o /tmp/qr-name.png
-base64 -w0 /tmp/qr-name.png > /tmp/qr-name.b64
-```
-
-Then `Read` the `.b64` file and paste its exact content into `<img src="data:image/png;base64,...">` — **never** type/recall base64 image data from memory; always read it from the file you just generated (a hand-typed or "recalled" base64 string decodes as noise or a corrupt/blank image, and this is easy to get wrong silently). Pair every QR code with the full URL in plain, selectable/legible text underneath — some viewers will prefer to type it over scanning.
 
 ## Assets
 
