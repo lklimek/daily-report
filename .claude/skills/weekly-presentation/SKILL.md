@@ -14,7 +14,7 @@ Generate a self-contained HTML slide deck summarizing PR activity from `daily-re
 
 The author runs PRs under **two GitHub identities** — both must be covered:
 
-1. **Primary user** — default authenticated `gh` user (typically `lklimek`)
+1. **Primary user** — `lklimek`. Pass `--user lklimek` explicitly: the authenticated `gh` user may be `Claudius-Maginificent` (check `gh api user -q .login`), and then the default run duplicates the AI report.
 2. **AI co-author** — `Claudius-Maginificent` (note the spelling: "Mag**i**nificent" — actual handle, bio: "Claudius the Magnificent AI, on behalf of lklimek"). PRs opened by this bot account are part of the same sprint output and MUST be included.
 
 Run the tool twice and merge the two markdown reports before designing slides:
@@ -22,9 +22,9 @@ Run the tool twice and merge the two markdown reports before designing slides:
 ```bash
 cd /home/ubuntu/git/daily-report
 
-# Primary user (authenticated gh user)
+# Primary user
 python3 -m daily_report --from YYYY-MM-DD --to YYYY-MM-DD \
-  --repos-dir /home/ubuntu/git --org dashpay > /tmp/report-primary.md
+  --repos-dir /home/ubuntu/git --org dashpay --user lklimek > /tmp/report-primary.md
 
 # Claudius the Magnificent AI account
 python3 -m daily_report --from YYYY-MM-DD --to YYYY-MM-DD \
@@ -36,7 +36,7 @@ Then read both files and treat the union as the input for Phase 2. Deduplicate P
 
 - Default scope: `dashpay` org only. Broaden only if user explicitly asks.
 - **Date range derivation** — derive `--from`/`--to` from the previous deck, not a fixed "2 weeks back" formula:
-  1. Find the previous deck: `ls presentations/ | sort | tail -1` gives the most recent `YYYY-MM-DDTHHMMSS` directory. The date prefix is the previous `--to`.
+  1. Find the previous deck: the newest of `presentations/YYYY-MM-DDTHHMMSS/` and `/data/artifacts/daily-report/YYYY-MM-DD/index.html`. Its date is the previous `--to`. Both locations have been wiped before; if neither holds a deck, search session logs (`grep -rl 'daily-report/20..-..-../index.html' ~/.claude/projects ~/.codex/sessions`) before falling back.
   2. New `--from` = previous_to + 1 day. New `--to` = most recent past Tuesday on or before today (sprint cycle is bi-weekly Wed→Tue). If today IS a Tuesday and previous deck is ≥14 days ago, use today.
   3. Fallback to "last 2 weeks Wed→Tue" only when no `presentations/` directory exists yet.
 - **Exclude stale PRs**: Only include PRs that had actual activity (commits, reviews, status changes) within the date range. PRs that were merely open/waiting with no activity during the period must be excluded — they clutter the presentation with non-progress.
@@ -95,14 +95,20 @@ This is reproducible, not double-counted, and scoped to one codebase — defensi
 
 ### Phase 2: Design the Slide Content
 
-Analyze the consolidated report and group PRs into **user-facing themes** (not repo-by-repo). Target 5-6 content slides in this fixed order:
+Analyze the consolidated report and group PRs into **user-facing themes within project sections**. Show the slide plan to the user and get approval before building; publish plans as an HTML page in the artifacts dir (terminal tables wrap badly).
 
-1. **Title slide** — "My Focus: repo1, repo2", date range, author
-2. **Convergence diagram slide (mandatory)** — "The map: all roads lead to <integration target>". Shows how every PR this sprint converges onto a single downstream target (typically the consumer app — DET, a wallet, an SDK release). Sets the frame that subsequent slides drill into. See *Convergence diagram (slide #2)* in Slide HTML Patterns. Always slide #2, never elsewhere.
-3. **2-3 pillar slides** — themed around user benefits, grouping related PRs across repos. Each pillar slide MUST mirror a tile in the convergence diagram and lead with a `PILLAR N` prefix on its heading so the audience can anchor it back to the map.
-4. **Closing stats slide** — two-column layout pairing PR/test/issue chart on the left with a bug-triage donut on the right (when bug-pin data exists). See *Stats closer slide* in Slide HTML Patterns.
+#### Deck structure (default; user-approved reference: Nov 11–24, 2026 deck)
 
-**Rationale — diagram-first not reveal-last**: for a recurring bi-weekly with mixed audience (engineering + PM + leadership), placing the convergence diagram early gives the audience a stable mental model they refer back to throughout the deck. Burying it as a closing reveal forces slides 3-5 to be parsed as isolated artifacts and loses the strategic-alignment headline.
+Sections run **top-down, from the app to consensus**: Dash Evo Tool → wallet library / Platform → Tenderdash, then optional extra sections (tools, What's next), then the summary.
+
+1. **Title + project map** — "My Focus: …", date range, author, plus a 2×2 map of project tiles (DET / Wallet library / Dash Platform / Tenderdash) with "used by" / "runs" arrows and a centre counter "N pull requests merged in M repositories". Each tile carries a version/status pill and a one-line note (`From last time: …` for promises delivered). See *Title slide with project map*.
+2. **Section slides** — 2–3 for DET, 1 per other project. Every slide opens with a breadcrumb (`DASH EVO TOOL  1 Send / 2 Tokens / 3 Startup`, active item blue) and a heading prefixed by the project (`DET: …`, `Wallet library: …`, `Tenderdash: …`) with a stage badge (`This week`, `Merged · development`, `2.0.0 released`). DET slides: 2 story points + screenshots from the DET session's weekly visual-diff. Library/consensus slides: SVG card row (*infographic card variant*); a Tenderdash slide may add a release timeline. A cross-repo item (e.g. rust-dashcore) can be an extra card with a `core #N` pill.
+3. **Bridge sentences** — a muted one-liner under the last slide of a section that leads into the next ("Clearer screens need dependable data underneath.").
+4. **Continuity** — call out what the previous deck promised and whether it landed (merged, released, or still open).
+5. **What's next** (optional) — upcoming direction and priority changes (e.g. paused releases, slowed work on a project).
+6. **Summary per project** — 3 cards (DET, Wallet library & Platform, Tenderdash). Each card: 3-line takeaway, "OUR OPEN PULL REQUESTS" flow `open at previous --to → +opened → −merged/closed → open at --to`, release line (versions + dates). Heading: `Summary: N open PRs fewer/more` (green when fewer). See *Summary per project*.
+
+The convergence-diagram slide, `PILLAR N` headings and the two-column stats closer below are alternatives for a sprint that converges on one integration target; use them only on request.
 
 #### Content slide rules
 - Catchy headline describing user benefit, not technical change
@@ -151,7 +157,7 @@ When a single slide describes both an infrastructure investment (e.g. an e2e tes
 - **If a bullet references multiple PRs and at least one is not merged, mark the whole bullet as "in progress"** — the most conservative status wins
 - Only mark as `merged` when ALL referenced PRs are merged
 
-#### Closing slide: two-column layout (always)
+#### Closing slide: two-column layout (alternative closer)
 Use `class="two-col"` grid with two `col-card` elements. See *Stats closer slide* in Slide HTML Patterns for the full layout including the mandatory bug-triage donut category split.
 
 **Left card** — choose the most informative chart for the available data:
@@ -168,7 +174,7 @@ Use `class="two-col"` grid with two `col-card` elements. See *Stats closer slide
 Each donut card: chart (170-180px), legend with colored dots + labels + counts + space-padded percentage.
 Each waterfall: 4 bars (Before, +Created, −Closed, After) with zoomed Y-axis range, dashed connectors between bars, colored delta labels.
 
-**Number-reconciliation rule**: when a concrete count appears in both the convergence diagram (slide #2) AND the closing donut, they MUST be identical. Always `grep` for the number in the rendered HTML before declaring done. When the triage tile uses a qualitative phrase instead of a count, no reconciliation is needed.
+**Number-reconciliation rule**: every count shown twice (title-map counter and summary cards, or convergence diagram and closing donut) MUST be identical. `grep` for each number in the rendered HTML before declaring done.
 
 ### Phase 3: Generate the HTML
 
@@ -230,9 +236,72 @@ Logo uses the official Dash wordmark SVG in Dash blue (`#008DE4`), not white. So
 </section>
 ```
 
-### Convergence diagram (mandatory slide #2)
+### Title slide with project map (default)
 
-The convergence diagram is the deck's strategic frame. Every PR this sprint feeds a single integration target via an umbrella component, broken into 2-4 thematic pillars. The diagram lives at `data-index="1"` (slide #2) — always, no exceptions.
+Below the logo, `<h1>` and meta line, one `<svg viewBox="0 0 1240 580" style="width:100%;max-height:calc(100vh - 335px)">`:
+
+- Four 400×176 tiles (`rx=12`, fill `#0d1117`, stroke = repo accent): DET `(20,10)`, Wallet library `(20,394)`, Dash Platform `(820,10)`, Tenderdash `(820,394)`. Each tile: repo pill top-left, version/status pill top-right (`rgba(0,141,228,0.16)`, monospace), title (26px, 800), two description lines (17px, `#9eaab6`), note line (16px, 700; green `#3fb950` for delivered, Dash blue otherwise).
+- Arrows from the lower tiles up to the upper tiles (`#008de4`, 3px, arrow marker), labelled "used by" (wallet library → DET) and "runs" (Tenderdash → Platform).
+- Centre circle `r=150` at `(620,290)`, stroke `#008de4` 4px: "TWO WEEKS" (gray, letter-spaced), the merged count (76px, 800), "pull requests merged" (blue), "in M repositories" (muted).
+
+Repo accents: DET `#79c0ff`, PLATFORM `#a371f7`, TENDERDASH `#56d4dd`, DASHCORE `#d2a8ff` (green/amber stay reserved for status).
+
+### Breadcrumb and project-prefixed heading
+
+```python
+def crumbs(section, items, active):
+    parts = [f'<span style="color:#8b949e;font-weight:700;letter-spacing:0.08em;margin-right:18px;">{section}</span>']
+    for i, it in enumerate(items, 1):
+        if i > 1:
+            parts.append('<span style="color:#30363d;margin:0 14px;">/</span>')
+        style = "color:#008DE4;font-weight:700;" if i == active else "color:#6e7681;"
+        parts.append(f'<span style="{style}">{i}&nbsp;&nbsp;{it}</span>')
+    return f'<div style="font-size:0.8rem;letter-spacing:0.04em;margin-bottom:10px;white-space:nowrap;">{"".join(parts)}</div>'
+```
+
+The breadcrumb sits above `<h2 class="slide-heading">DET: Tokens, with a guide <span class="stage-badge">…</span></h2>`. Stage badge: green `#238636` when merged, amber `#d29922` with dark text otherwise.
+
+DET story points (left) + screenshots (right):
+
+```css
+.story-points { list-style:none; margin:0; padding:0; display:grid; gap:26px; }
+.story-points li { border-left:3px solid #008de4; padding-left:20px; }
+.story-points h3 { color:#e6edf3; font-size:1.35rem; line-height:1.25; margin:0 0 10px; }
+.story-points p { color:#b6c2cf; font-size:1rem; line-height:1.5; margin:0 0 10px; }
+.narrative { color:#8b949e; font-size:.85rem; margin:22px 0 0; text-align:center; }  /* bridge sentence */
+```
+
+### Summary per project (default closer)
+
+```css
+.summary-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:26px; }
+.summary-card { padding:24px; border:1px solid #30363d; border-radius:12px; background:#0d1117; }
+.summary-card h3 { margin:0 0 16px; text-align:center; color:#e6edf3; font-size:1.2rem; }
+.summary-takeaway { min-height:4.2em; font-size:1rem; line-height:1.45; color:#c9d1d9; text-align:center; margin:0 0 20px; }
+.flow-heading { color:#8b949e; font-size:.72rem; letter-spacing:.08em; text-align:center; margin-bottom:12px; }
+.pr-flow { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; text-align:center; }
+.pr-flow b { display:block; font-size:1.9rem; color:#e6edf3; }
+.pr-flow small { display:block; color:#8b949e; font-size:.7rem; line-height:1.5; }
+.summary-release { color:#8b949e; font-size:.78rem; line-height:1.5; margin-top:22px; text-align:center; }
+```
+
+Each card: `<h3>` project, `.summary-takeaway` (3 short lines, one per section slide), `.flow-heading` "OUR OPEN PULL REQUESTS", `.pr-flow` with four cells — open at previous `--to` (`#e6edf3`), `+opened` (`#58a6ff`), `−merged/closed` (`#3fb950`), open at `--to` (`#e6edf3`) — and `.summary-release` (versions + dates). Group platform + rust-dashcore + rs-tenderdash-abci as "Wallet library & Platform". Subheading: "Pull requests by Lukasz and Claudius the Magnificent AI".
+
+Compute the flow from `gh pr list` for both authors; assert `before + opened − merged − closed == after` per repo:
+
+```bash
+for r in dash-evo-tool platform tenderdash rust-dashcore rs-tenderdash-abci; do for a in lklimek Claudius-Maginificent; do
+  gh pr list --repo dashpay/$r --author $a --state all --limit 1000 --json number,createdAt,closedAt,mergedAt > flow-$r-$a.json
+done; done
+# open_at(t): createdAt <= t and (closedAt is null or closedAt > t); t = end of day UTC
+# opened: createdAt in (A, B]; merged: mergedAt in (A, B]; closed: closedAt in (A, B] and mergedAt is null
+```
+
+The merged total across repos is the title-map counter.
+
+### Convergence diagram (alternative to the title map)
+
+The convergence diagram is the deck's strategic frame. Every PR this sprint feeds a single integration target via an umbrella component, broken into 2-4 thematic pillars. When used, it is slide #2 (`data-index="1"`).
 
 **Color semantics — green and yellow are RESERVED for PR status.** When status-colored pills are used (see below), green (`#3fb950`) and yellow/amber (`#d29922`) must mean only merged / in-progress respectively — never structural decoration. Recolor any structural elements that would collide: Consumer tile stroke amber → purple `#a371f7`; `PILLAR N` labels amber → gray `#8b949e`; Triage tile stroke amber → gray `#6e7681` dashed; Validation band stroke green → Dash blue `#008DE4` dashed. Keep blue (umbrella, pillar titles, flow arrows) and gray (pillar borders) as structural colors. Add a compact status legend in the SVG's top-right: green swatch "merged", yellow swatch "in progress".
 
@@ -294,7 +363,7 @@ The convergence diagram is the deck's strategic frame. Every PR this sprint feed
 </section>
 ```
 
-### Stats closer slide
+### Stats closer slide (alternative to the per-project summary)
 
 Two-col closing slide pairing a test-coverage or PR/issue chart on the left with a bug-triage donut on the right when bug-pin data is available. Use `class="two-col"` with `grid-template-columns: 1.5fr 1fr` so the chart gets more horizontal room than the donut.
 
