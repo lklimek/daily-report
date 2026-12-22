@@ -500,6 +500,24 @@
     z-index: 60;
   }
 
+  /* Opens the transcript window; faint, because the deck is screen-shared */
+  #transcriptBtn {
+    position: fixed;
+    bottom: calc(24px + 2rem);
+    right: 32px;
+    width: 1rem;
+    height: 1rem;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--muted);
+    opacity: 0.25;
+    cursor: pointer;
+    z-index: 60;
+  }
+  #transcriptBtn:hover, #transcriptBtn:focus-visible { opacity: 1; }
+  #transcriptBtn[hidden] { display: none; }
+
   /* Signature */
   .slide-credits {
     position: absolute;
@@ -606,12 +624,10 @@
     Each slide is a <section class="slide" data-index="N"> where N starts at 0.
     The first slide must have class="slide active".
 
-    === SLIDE TYPES ===
+    Patterns: references/slide-patterns.md. The TRANSCRIPT placeholder further down takes
+    one <section> per slide (SKILL.md § Transcript).
 
-    1. TITLE SLIDE:
-    <section class="slide active" data-index="0">
-      <div class="slide-inner slide-title">
-        <div class="dash-logo">
+    Dash wordmark for the cover:
           <svg viewBox="0 0 1438.15 421.17" xmlns="http://www.w3.org/2000/svg" style="height:56px;width:auto;fill:#008DE4;">
             <path d="M312.66,26.11H147.23l-13.71,76.63,149.28.18c73.52,0,95.26,26.69,94.64,71-.32,22.7-10.16,61.07-14.41,73.51-11.33,33.16-34.6,71-121.86,70.85l-145.11-.06L82.32,394.88H247.38c58.22,0,83-6.77,109.2-18.89,58.13-26.84,92.72-84.21,106.57-159.08C483.79,105.42,458.09,26.11,312.66,26.11Z"/>
             <path d="M824.28,395.06l11.66-66.63H977.26c11.1,0,18.88-6.67,20.54-17.77,2.22-11.11-3.33-17.77-14.43-17.77H915.8c-53.31,0-78.85-31.09-69.41-84.4s46.09-84.39,99.39-84.39h153.53l-12.21,66.63H951.79c-11.11,0-18.88,6.66-20.55,17.76-2.22,11.11,3.33,17.77,14.44,17.77h67.57c53.3,0,78.84,31.1,69.41,84.4s-45.54,84.4-98.84,84.4Z"/>
@@ -619,69 +635,6 @@
             <path d="M1292,395.05l27.77-157.71c5-31.1-7.62-44.42-38.72-44.42h-44.22l-35.54,202.13h-90l65.07-368.94h90l-17.32,98h67.4c78.85,0,107.17,34.43,93.29,113.28l-27.77,157.71Z"/>
             <path d="M75.85,172c-43.33,0-49.54,28.24-53.64,45.3-5.37,22.35-7.13,31.4-7.13,31.4H184.46c43.33,0,49.54-28.24,53.64-45.3,5.37-22.35,7.13-31.4,7.13-31.4Z"/>
           </svg>
-        </div>
-        <h1>Main Headline Here</h1>
-        <p class="meta">Date Range &middot; Author Name</p>
-        <div class="title-rule"></div>
-      </div>
-    </section>
-
-    2. CONTENT SLIDE (bullets with repo labels, PR links, and status badges):
-    <section class="slide" data-index="N">
-      <div class="slide-inner">
-        <h2 class="slide-heading">Slide Title</h2>
-        <p class="slide-subheading"><strong>Who benefits:</strong> Target audience</p>
-        <ul class="bullets">
-          <li>
-            <span class="bullet-dot"></span>
-            <span class="bullet-body">
-              <span class="bullet-lead"><span class="repo-label repo-det">DET</span> Bold lead-in</span>
-              <span class="bullet-desc">Description text on a separate line below.</span>
-              <span class="pr-links"><a href="URL" target="_blank">#123</a></span>
-              <span class="status-badge badge-merged">merged</span>
-            </span>
-          </li>
-        </ul>
-        NOTE: Repo label classes are repo-det (blue), repo-platform (purple),
-             repo-tenderdash (green), repo-dashcore (amber).
-             Repo label sits INSIDE bullet-lead as the first child so it
-             prefixes the headline — NOT buried at the end of the bullet.
-        NOTE: Status badge types are
-          status-badge badge-merged    — green solid, shipped
-          status-badge badge-open      — green outline, open PR
-          status-badge badge-waiting   — amber, awaiting review
-          status-badge badge-draft     — amber, in progress
-      </div>
-    </section>
-
-    3. CLOSING SLIDE (two-column: PR donut + issue waterfall):
-    Donut math: circumference = 2*pi*r (r=44 => 276.46).
-    Each segment: stroke-dasharray="ARC CIRCUMFERENCE", rotated by cumulative prior angle.
-    Rotation formula: -90 + (prior_sum / total) * 360
-    Waterfall: zoomed Y-axis range, 4 bars (Before/+Created/−Closed/After), dashed connectors.
-    <section class="slide" data-index="N">
-      <div class="slide-inner">
-        <h2 class="slide-heading">By the Numbers</h2>
-        <div class="two-col">
-          <div class="col-card">
-            <h3>Pull Requests</h3>
-            <div class="donut-wrap">
-              <svg width="180" height="180" viewBox="0 0 120 120" aria-label="PR breakdown">
-                <circle cx="60" cy="60" r="44" fill="none" stroke="#21262d" stroke-width="14"/>
-                NOTE: Segments are merged (green), in-progress (amber), closed (gray).
-              </svg>
-              <div class="donut-legend">NOTE: legend-row items go here</div>
-            </div>
-          </div>
-          <div class="col-card">
-            <h3>dash-evo-tool Issues</h3>
-            NOTE: Waterfall SVG follows Before bar then +Created (green) then −Closed (amber) then After bar.
-            NOTE: See SKILL.md for waterfall math details.
-          </div>
-        </div>
-      </div>
-      <div class="slide-credits">Co-authored by <a href="https://github.com/lklimek/claudius" target="_blank">Claudius the Magnificent</a> AI</div>
-    </section>
 
     CAUTION: This entire block is one HTML comment. Do NOT add nested
     HTML-comment syntax inside it — the first inner --&gt; would terminate
@@ -709,6 +662,12 @@
 
 <!-- Slide counter -->
 <div id="counter" aria-live="polite"></div>
+
+<!-- Presenter transcript: one <section> per slide, shown in a separate window (T key) -->
+<button id="transcriptBtn" type="button" title="Transcript (T)" aria-label="Open transcript window" hidden>
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+</button>
+<template id="transcript">{{TRANSCRIPT}}</template>
 
 <!-- Lightbox -->
 <div class="lightbox" id="lightbox" role="dialog" aria-label="Image preview">
@@ -764,6 +723,7 @@
 
     function updateCounter(idx) {
       counterEl.textContent = (idx + 1) + ' / ' + TOTAL;
+      showTranscript(idx);
     }
 
     function goTo(next) {
@@ -843,6 +803,74 @@
       setTimeout(() => { wheelCooldown = false; }, 600);
       if (e.deltaX > 0) next(); else prev();
     }, { passive: true });
+
+    // Presenter transcript in its own window, so only the deck window is shared.
+    // The window follows the deck, and arrow keys pressed in it move the deck.
+    const transcriptBtn = document.getElementById('transcriptBtn');
+    const transcript = Array.from(document.getElementById('transcript').content.querySelectorAll('section'));
+    let transcriptWin = null;
+    transcriptBtn.hidden = !transcript.length;
+
+    function showTranscript(idx) {
+      if (!transcriptWin || transcriptWin.closed) return;
+      const doc = transcriptWin.document;
+      const pos = doc.createElement('p');
+      pos.className = 'pos';
+      pos.textContent = (idx + 1) + ' / ' + TOTAL;
+      const upNext = doc.createElement('p');
+      upNext.className = 'next';
+      const nextHeading = transcript[idx + 1] && transcript[idx + 1].querySelector('h2');
+      upNext.textContent = nextHeading ? 'Next: ' + nextHeading.textContent : 'Last slide';
+      const parts = transcript[idx] ? [doc.importNode(transcript[idx], true)] : [];
+      doc.body.replaceChildren(pos, ...parts, upNext);
+      transcriptWin.scrollTo(0, 0);
+    }
+
+    function closeTranscript() {
+      if (transcriptWin && !transcriptWin.closed) transcriptWin.close();
+      transcriptWin = null;
+      transcriptBtn.hidden = !transcript.length;
+    }
+
+    function toggleTranscript() {
+      if (!transcript.length) return;
+      if (transcriptWin && !transcriptWin.closed) { closeTranscript(); return; }
+      // Take the space a 16:9 deck leaves free on the right of a wide screen.
+      const w = Math.max(420, screen.availWidth - Math.round(screen.availHeight * 16 / 9));
+      const left = (screen.availLeft || 0) + screen.availWidth - w;
+      transcriptWin = window.open('', 'deckTranscript',
+        `popup,width=${w},height=${screen.availHeight},left=${left},top=${screen.availTop || 0}`);
+      if (!transcriptWin) { alert('Allow pop-ups for this page to open the transcript.'); return; }
+      const doc = transcriptWin.document;
+      doc.title = 'Transcript';
+      const style = doc.createElement('style');
+      style.textContent = `
+        body { margin: 0; padding: 28px; background: #0d1117; color: #e6edf3; font: 24px/1.55 system-ui, sans-serif; }
+        h2 { font-size: 22px; line-height: 1.3; color: #58a6ff; margin: 0 0 20px; }
+        p { margin: 0 0 20px; }
+        .pos, .next { font-size: 16px; color: #8b949e; }
+        .next { border-top: 1px solid #30363d; padding-top: 16px; margin-top: 32px; }`;
+      doc.head.replaceChildren(style);
+      transcriptWin.onkeydown = onTranscriptKey;
+      transcriptBtn.hidden = true;
+      showTranscript(current);
+      transcriptWin.focus();
+    }
+
+    function onTranscriptKey(e) {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === 'ArrowRight') { e.preventDefault(); next(); }
+      if (e.key === 'ArrowLeft') { e.preventDefault(); prev(); }
+      if (e.key === 't' || e.key === 'T') closeTranscript();
+    }
+
+    transcriptBtn.addEventListener('click', toggleTranscript);
+    document.addEventListener('keydown', e => {
+      if ((e.key === 't' || e.key === 'T') && !e.ctrlKey && !e.metaKey && !e.altKey) toggleTranscript();
+    });
+    // Closed by hand: bring the icon back once the deck has focus again.
+    window.addEventListener('focus', () => { if (transcriptWin && transcriptWin.closed) closeTranscript(); });
+    window.addEventListener('pagehide', closeTranscript);
 
     updateCounter(0);
 
