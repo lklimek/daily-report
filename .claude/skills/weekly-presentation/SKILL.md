@@ -108,9 +108,13 @@ This is reproducible, not double-counted, and scoped to one codebase — defensi
 
 ### Phase 2: Design the Slide Content
 
-Analyze the consolidated report and group PRs into **user-facing themes within project sections**. Show the slide plan to the user and get approval before building; publish plans as an HTML page in the artifacts dir (terminal tables wrap badly).
+Analyze the consolidated report and group PRs into **user-facing themes within project sections**. Agree only the topics and their order with the user, then build a **visual draft early**: the user decides by looking at rendered slides, not at plans or prose. Iterate on that draft.
+
+**Transcript**: always deliver a spoken transcript (`transcript.html` next to `index.html`), one section per slide. Do not write it before the slides; update it in the same round as every slide change, and never publish the two out of step. It explains why and what follows; it does not read the slide aloud.
 
 #### Deck structure (default; user-approved reference: Nov 11–24, 2026 deck)
+
+**Open with the why**: before any "how" or status, the first slides (and the first sentences of the transcript) say whose problem the work solves and what it costs them today ("Operators pay to store rarely used signatures"). A list of repositories or a PR count is not a why.
 
 Sections run **top-down, from the app to consensus**: Dash Evo Tool → wallet library / Platform → Tenderdash, then optional extra sections (What's next; tools outside `dashpay` only on explicit request), then the summary.
 
@@ -134,7 +138,7 @@ Scope it to what the presenter names (e.g. one repo); background is at most one 
 The convergence-diagram slide, `PILLAR N` headings and the two-column stats closer below are alternatives for a sprint that converges on one integration target; use them only on request.
 
 #### Content slide rules
-- Catchy headline describing user benefit, not technical change
+- **Every headline is a claim**: a full statement the slide then proves ("Operators pay to store rarely used signatures"), not a topic label ("Why prunable signatures", "Status", "Roadmap"). It describes the user benefit, not the technical change. Test: the headlines read in order must tell the whole story
 - "Who benefits:" subtitle identifying target audience
 - **3 bullets max per slide** — readability over completeness
 - Each bullet: **large headline lead** (block, ~1.35rem, accent blue) + **description below** (block, ~0.95rem, muted) — two-line rhythm, not inline
@@ -629,7 +633,7 @@ Use `two-col` or `three-col` grid. Mix donut and waterfall charts based on data.
 - **3 bullets per slide max** — readability over completeness
 - **Bullet layout**: large headline (block, accent blue) + description below (block, muted) — NOT inline `lead — description`
 - **PR links are subtle** — small monospace pills in muted gray, not the visual focus
-- **Theme headlines** describe user outcomes, not technical changes
+- **Headlines** are claims about user outcomes, not topic labels or technical changes
 - **Code/endpoint names** use `<code>` tags for monospace treatment
 - **Logo**: official Dash wordmark SVG in **Dash blue** (`#008DE4`), not white
 - **Screenshots**: legible tight crops, ≤ 2 per slide (see *Content slide with screenshot*)
