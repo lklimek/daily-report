@@ -809,6 +809,39 @@
     const transcriptBtn = document.getElementById('transcriptBtn');
     const transcript = Array.from(document.getElementById('transcript').content.querySelectorAll('section'));
     let transcriptWin = null;
+
+    // Speaking time. Kept in the deck, so closing the transcript window does not reset it.
+    const WORDS_PER_MINUTE = 130;
+    const words = transcript.reduce((n, s) =>
+      n + Array.from(s.querySelectorAll('p')).reduce((k, p) => k + p.textContent.trim().split(/\s+/).length, 0), 0);
+    let spokenMs = 0;
+    let runningSince = null;
+
+    function clockText(ms) {
+      const sec = Math.floor(ms / 1000);
+      return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
+    }
+    function showClock() {
+      if (!transcriptWin || transcriptWin.closed) return;
+      const doc = transcriptWin.document;
+      const elapsed = spokenMs + (runningSince === null ? 0 : Date.now() - runningSince);
+      doc.getElementById('time').textContent = clockText(elapsed);
+      doc.getElementById('plan').textContent = '/ ~' + clockText(words / WORDS_PER_MINUTE * 60000);
+      doc.getElementById('hint').textContent =
+        runningSince !== null ? 'Space: pause' : elapsed ? 'Space: resume · R: reset' : 'Space: start';
+      doc.getElementById('clock').classList.toggle('running', runningSince !== null);
+    }
+    function toggleClock() {
+      if (runningSince === null) runningSince = Date.now();
+      else { spokenMs += Date.now() - runningSince; runningSince = null; }
+      showClock();
+    }
+    function resetClock() {
+      if (runningSince !== null) return; // no accidental reset while speaking
+      spokenMs = 0;
+      showClock();
+    }
+    setInterval(showClock, 250);
     transcriptBtn.hidden = !transcript.length;
 
     function showTranscript(idx) {
@@ -822,7 +855,7 @@
       const nextHeading = transcript[idx + 1] && transcript[idx + 1].querySelector('h2');
       upNext.textContent = nextHeading ? 'Next: ' + nextHeading.textContent : 'Last slide';
       const parts = transcript[idx] ? [doc.importNode(transcript[idx], true)] : [];
-      doc.body.replaceChildren(pos, ...parts, upNext);
+      doc.querySelector('main').replaceChildren(pos, ...parts, upNext);
       transcriptWin.scrollTo(0, 0);
     }
 
@@ -845,15 +878,26 @@
       doc.title = 'Transcript';
       const style = doc.createElement('style');
       style.textContent = `
-        body { margin: 0; padding: 28px; background: #0d1117; color: #e6edf3; font: 24px/1.55 system-ui, sans-serif; }
+        body { margin: 0; padding: 28px 28px 110px; background: #0d1117; color: #e6edf3; font: 24px/1.55 system-ui, sans-serif; }
         h2 { font-size: 22px; line-height: 1.3; color: #58a6ff; margin: 0 0 20px; }
         p { margin: 0 0 20px; }
         .pos, .next { font-size: 16px; color: #8b949e; }
-        .next { border-top: 1px solid #30363d; padding-top: 16px; margin-top: 32px; }`;
+        .next { border-top: 1px solid #30363d; padding-top: 16px; margin-top: 32px; }
+        #clock { position: fixed; left: 0; right: 0; bottom: 0; padding: 12px 28px; display: flex; align-items: baseline; gap: 12px;
+          background: #131a22; border-top: 1px solid #30363d; color: #8b949e; font-size: 16px; cursor: pointer; user-select: none; }
+        #time { font-size: 40px; line-height: 1.2; font-weight: 700; font-variant-numeric: tabular-nums; }
+        #clock.running #time { color: #3fb950; }
+        #hint { margin-left: auto; }`;
       doc.head.replaceChildren(style);
+      const clock = doc.createElement('div');
+      clock.id = 'clock';
+      clock.append(...['time', 'plan', 'hint'].map(id => Object.assign(doc.createElement('span'), { id })));
+      clock.addEventListener('click', toggleClock);
+      doc.body.replaceChildren(doc.createElement('main'), clock);
       transcriptWin.onkeydown = onTranscriptKey;
       transcriptBtn.hidden = true;
       showTranscript(current);
+      showClock();
       transcriptWin.focus();
     }
 
@@ -861,6 +905,8 @@
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === 'ArrowRight') { e.preventDefault(); next(); }
       if (e.key === 'ArrowLeft') { e.preventDefault(); prev(); }
+      if (e.key === ' ') { e.preventDefault(); if (!e.repeat) toggleClock(); }
+      if (e.key === 'r' || e.key === 'R') resetClock();
       if (e.key === 't' || e.key === 'T') closeTranscript();
     }
 

@@ -99,7 +99,7 @@ HTML and SVG for the map, breadcrumb, cards, screenshots and summary: [slide-pat
 
 `transcript.html` next to `index.html`: one section per slide with the same headline, about 5 minutes (130 words per minute). Always delivered, never out of step with the slides. It explains why and what follows; it does not read the slide aloud. Its first sentences state the problem, before the presenter's introduction.
 
-The build script also embeds it in the deck: replace the template's `{{TRANSCRIPT}}` with one `<section><h2>headline</h2><p>…</p></section>` per slide, read from `transcript.html`, and fail the build when the number of sections or a headline differs from the slides (code: [slide-patterns.md](references/slide-patterns.md) § Transcript). In the deck, `T` or the faint icon above the slide counter opens the transcript in a separate window on the right of the screen. It follows the slides, and the arrow keys work in it too. The presenter shares only the deck window, not the whole screen.
+The build script also embeds it in the deck: replace the template's `{{TRANSCRIPT}}` with one `<section><h2>headline</h2><p>…</p></section>` per slide, read from `transcript.html`, and fail the build when the number of sections or a headline differs from the slides (code: [slide-patterns.md](references/slide-patterns.md) § Transcript). In the deck, `T` or the faint icon above the slide counter opens the transcript in a separate window on the right of the screen. It follows the slides, and the arrow keys work in it too. A clock at its bottom shows speaking time against the planned length (130 words per minute): `Space` or a click starts and pauses it, `R` resets it while paused. The presenter shares only the deck window, not the whole screen.
 
 ## Build and publish
 
