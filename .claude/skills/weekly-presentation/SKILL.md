@@ -38,7 +38,7 @@ python3 -m daily_report --from YYYY-MM-DD --to YYYY-MM-DD \
 
 Then read both files and treat the union as the input for Phase 2. Deduplicate PRs that appear in both (same `#number` in same repo) — a PR co-authored by both identities should only be presented once. Attribute it to whichever identity actually opened it (the `author` field), and note the AI co-authorship if relevant to the slide narrative.
 
-- Default scope: `dashpay` org only. Broaden only if user explicitly asks.
+- **Scope: `dashpay` org only, at every step** — reports, extra searches, topic lists offered to the user, slides, counts. Never list or propose work from other owners (`lklimek/*`: claudius, claudash, diffpilot, memcan, …), not even as optional items. Broaden only if the user explicitly asks.
 - **Date range derivation** — derive `--from`/`--to` from the previous deck, not a fixed "2 weeks back" formula:
   1. Find the previous deck: the newest of `presentations/YYYY-MM-DDTHHMMSS/` and `/data/artifacts/daily-report/YYYY-MM-DD/index.html`. Its date is the previous `--to`. Both locations have been wiped before; if neither holds a deck, search session logs (`grep -rl 'daily-report/20..-..-../index.html' ~/.claude/projects ~/.codex/sessions`) before falling back.
   2. New `--from` = previous_to + 1 day. New `--to` = most recent past Tuesday on or before today (sprint cycle is bi-weekly Wed→Tue). If today IS a Tuesday and previous deck is ≥14 days ago, use today.
@@ -112,7 +112,7 @@ Analyze the consolidated report and group PRs into **user-facing themes within p
 
 #### Deck structure (default; user-approved reference: Nov 11–24, 2026 deck)
 
-Sections run **top-down, from the app to consensus**: Dash Evo Tool → wallet library / Platform → Tenderdash, then optional extra sections (tools, What's next), then the summary.
+Sections run **top-down, from the app to consensus**: Dash Evo Tool → wallet library / Platform → Tenderdash, then optional extra sections (What's next; tools outside `dashpay` only on explicit request), then the summary.
 
 1. **Title + project map** — "My Focus: …", date range, author, plus a 2×2 map of project tiles (DET / Wallet library / Dash Platform / Tenderdash) with "used by" / "runs" arrows and a centre counter "N pull requests merged in M repositories". Each tile carries a version/status pill and a one-line note (`From last time: …` for promises delivered). See *Title slide with project map*.
 2. **Section slides** — 2–3 for DET, 1 per other project. Every slide opens with a breadcrumb (`DASH EVO TOOL  1 Send / 2 Tokens / 3 Startup`, active item blue) and a heading prefixed by the project (`DET: …`, `Wallet library: …`, `Tenderdash: …`) with a stage badge (`This week`, `Merged · development`, `2.0.0 released`). DET slides: 2 story points + screenshots from the DET session's weekly visual-diff. Library/consensus slides: SVG card row (*infographic card variant*); a Tenderdash slide may add a release timeline. A cross-repo item (e.g. rust-dashcore) can be an extra card with a `core #N` pill.
@@ -151,16 +151,18 @@ If you cannot articulate a user-visible benefit from the PR body, drop it from t
 Example: PR "Backport dash-network-seeds bootstrap to SDK" → bullet: "Clients no longer ship hardcoded SDK endpoint lists" (not "Backports network-seeds module").
 
 #### Framing checklist — positive claims, no overclaiming
-This deck goes to a mixed exec/PM/engineering audience; every claim gets scrutinized. Before finalizing:
+The deck is public (YouTube): every claim can be quoted and read as a market signal. Before finalizing:
+
+- **No price, investment or date promises.** Give a date or version only when it is publicly announced; otherwise name the remaining steps. Always separate merged, released and active on mainnet.
 
 - **Audit every headline for implied-prior-brokenness.** Phrases like "closes gaps," "no longer confusing," "fixes the mess" imply the prior state was broken or embarrassing. Prefer a positive-framing equivalent that states what now exists: "all data migrated" (not "no data left behind"), "new stack merged" (not "closes gaps in the old one").
 - **Never let a release-cadence claim imply a QA guarantee it doesn't have.** "Ships automatically when CI is green" describes a build gate, not a QA certification — don't word it as if a human/QA team signed off if that didn't happen.
 - **Drop immature or not-well-tested work from headline pillars entirely** — don't downplay it, remove it. A pillar slide implies "this is done and load-bearing"; a feature the user flags as not-yet-validated (even if the underlying PR is substantial) belongs nowhere in the deck until it's hardened, not softened into a smaller bullet.
 
 #### Audience jargon test
-Bi-weekly audience is mixed: engineering + PM + leadership + cross-team. Internal-developer shorthand FAILS for this audience. Run every bullet through this filter:
+The deck is published on YouTube. Target viewer: a **crypto speculator** who half-follows the technology: knows blockchain, wallet, masternode, transaction and signature; does not know Dash Platform internals, Tenderdash or its protocol terms. They ask: why does it matter for Dash, is it live, what comes next, what can go wrong. Internal-developer shorthand FAILS for this audience. Run every bullet through this filter:
 
-- **Replace abbreviations with concrete release labels**: not "PV_11" / "PV_12+" / "v3.1-dev", but "Platform v3.0 testnet" / "Platform v3.1+". The audience tracks released versions, not internal protocol-version constants.
+- **Replace abbreviations with concrete release labels**: not "PV_11" / "PV_12+" / "v3.1-dev", but "Platform v3.0 testnet" / "Platform v3.1+". Viewers may know released versions, never internal protocol-version constants.
 - **Replace type names with what they DO**: not "`Fetch::Query` vs `Fetch::Request`" or "`QueryContext`", but "the encoder now picks the right wire shape for the right network". Type names go in the `<code>` decoration of the description, not the bullet headline.
 - **Replace wire-format jargon with consequence**: not "V0 wire (CBOR `where`) vs V1 (structured)", but "the legacy shape for v3.0 testnet, the structured shape for v3.1+".
 - **Rule of thumb**: if a non-engineer would not recognize the term within 1 second, replace it. Symbol names belong in monospace decoration of the description, never in the headline lead.
