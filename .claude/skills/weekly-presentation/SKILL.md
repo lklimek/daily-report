@@ -119,7 +119,7 @@ Sections run **top-down, from the app to consensus**: Dash Evo Tool → wallet l
 3. **Bridge sentences** — a muted one-liner under the last slide of a section that leads into the next ("Clearer screens need dependable data underneath.").
 4. **Continuity** — call out what the previous deck promised and whether it landed (merged, released, or still open).
 5. **What's next** (optional) — upcoming direction and priority changes (e.g. paused releases, slowed work on a project).
-6. **Summary per project** — 3 cards (DET, Wallet library & Platform, Tenderdash). Each card: 3-line takeaway, "OUR OPEN PULL REQUESTS" flow `open at previous --to → +opened → −merged/closed → open at --to`, release line (versions + dates). Heading: `Summary: N open PRs fewer/more` (green when fewer). See *Summary per project*.
+6. **Summary per project** (always, also in single-topic decks) — 3 cards (DET, Wallet library & Platform, Tenderdash). Each card: 3-line takeaway, "OUR OPEN PULL REQUESTS" flow `open at previous --to → +opened → −merged/closed → open at --to`, release line (versions + dates). Heading: `Summary: N open PRs fewer/more` (green when fewer). See *Summary per project*.
 
 **Card and story-point titles** read like the title of the PR(s) they cover: verb-first, plain language, no conventional-commit prefix ("Let a validator left behind rejoin its round", "Bound the p2p priority queue and count drops"). Descriptions keep the audience-benefit voice. Map tiles, summary cards and release-status tiles are exempt.
 
@@ -154,6 +154,8 @@ Example: PR "Backport dash-network-seeds bootstrap to SDK" → bullet: "Clients 
 The deck is public (YouTube): every claim can be quoted and read as a market signal. Before finalizing:
 
 - **No price, investment or date promises.** Give a date or version only when it is publicly announced; otherwise name the remaining steps. Always separate merged, released and active on mainnet.
+- **Underpromise, overdeliver.** Do not announce compatibility, capacity, dates or features that are not certain. Merged code is not a finished feature: call it in progress, use the presenter's completion estimate, and list what is left (rest of the implementation, testing, stabilization, release).
+- **Avoid "core" for "main part"**: viewers read it as Dash Core. Mention teammates by role, not by name, unless the presenter asks for the name.
 
 - **Audit every headline for implied-prior-brokenness.** Phrases like "closes gaps," "no longer confusing," "fixes the mess" imply the prior state was broken or embarrassing. Prefer a positive-framing equivalent that states what now exists: "all data migrated" (not "no data left behind"), "new stack merged" (not "closes gaps in the old one").
 - **Never let a release-cadence claim imply a QA guarantee it doesn't have.** "Ships automatically when CI is green" describes a build gate, not a QA certification — don't word it as if a human/QA team signed off if that didn't happen.
