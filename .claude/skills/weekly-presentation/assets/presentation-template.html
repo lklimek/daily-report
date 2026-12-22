@@ -724,6 +724,7 @@
     function updateCounter(idx) {
       counterEl.textContent = (idx + 1) + ' / ' + TOTAL;
       showTranscript(idx);
+      restartClock();
     }
 
     function goTo(next) {
@@ -810,35 +811,38 @@
     const transcript = Array.from(document.getElementById('transcript').content.querySelectorAll('section'));
     let transcriptWin = null;
 
-    // Speaking time. Kept in the deck, so closing the transcript window does not reset it.
+    // Countdown for the current slide, planned from its word count. It restarts on every slide.
     const WORDS_PER_MINUTE = 130;
-    const words = transcript.reduce((n, s) =>
-      n + Array.from(s.querySelectorAll('p')).reduce((k, p) => k + p.textContent.trim().split(/\s+/).length, 0), 0);
-    let spokenMs = 0;
-    let runningSince = null;
+    const plannedMs = transcript.map(s => {
+      const words = Array.from(s.querySelectorAll('p')).reduce((n, p) => n + p.textContent.trim().split(/\s+/).length, 0);
+      return Math.round(words / WORDS_PER_MINUTE * 60) * 1000;
+    });
+    let running = false;
+    let spokenMs = 0;       // on this slide, before the last start
+    let startedAt = 0;
 
-    function clockText(ms) {
-      const sec = Math.floor(ms / 1000);
+    function clockText(sec) {
       return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
     }
     function showClock() {
       if (!transcriptWin || transcriptWin.closed) return;
       const doc = transcriptWin.document;
-      const elapsed = spokenMs + (runningSince === null ? 0 : Date.now() - runningSince);
-      doc.getElementById('time').textContent = clockText(elapsed);
-      doc.getElementById('plan').textContent = '/ ~' + clockText(words / WORDS_PER_MINUTE * 60000);
-      doc.getElementById('hint').textContent =
-        runningSince !== null ? 'Space: pause' : elapsed ? 'Space: resume · R: reset' : 'Space: start';
-      doc.getElementById('clock').classList.toggle('running', runningSince !== null);
+      const planned = plannedMs[current] || 0;
+      const left = Math.ceil((planned - spokenMs - (running ? Date.now() - startedAt : 0)) / 1000);
+      doc.getElementById('time').textContent = (left < 0 ? '−' : '') + clockText(Math.abs(left));
+      doc.getElementById('plan').textContent = 'of ' + clockText(planned / 1000) + ' for this slide';
+      doc.getElementById('hint').textContent = running ? 'Space: pause' : 'Space: start';
+      doc.getElementById('clock').className = left < 0 ? 'over' : running ? 'running' : '';
     }
     function toggleClock() {
-      if (runningSince === null) runningSince = Date.now();
-      else { spokenMs += Date.now() - runningSince; runningSince = null; }
+      if (running) spokenMs += Date.now() - startedAt;
+      startedAt = Date.now();
+      running = !running;
       showClock();
     }
-    function resetClock() {
-      if (runningSince !== null) return; // no accidental reset while speaking
+    function restartClock() {
       spokenMs = 0;
+      startedAt = Date.now();
       showClock();
     }
     setInterval(showClock, 250);
@@ -887,6 +891,7 @@
           background: #131a22; border-top: 1px solid #30363d; color: #8b949e; font-size: 16px; cursor: pointer; user-select: none; }
         #time { font-size: 40px; line-height: 1.2; font-weight: 700; font-variant-numeric: tabular-nums; }
         #clock.running #time { color: #3fb950; }
+        #clock.over #time { color: #f0883e; }
         #hint { margin-left: auto; }`;
       doc.head.replaceChildren(style);
       const clock = doc.createElement('div');
@@ -906,7 +911,7 @@
       if (e.key === 'ArrowRight') { e.preventDefault(); next(); }
       if (e.key === 'ArrowLeft') { e.preventDefault(); prev(); }
       if (e.key === ' ') { e.preventDefault(); if (!e.repeat) toggleClock(); }
-      if (e.key === 'r' || e.key === 'R') resetClock();
+      if (e.key === 'r' || e.key === 'R') restartClock();
       if (e.key === 't' || e.key === 'T') closeTranscript();
     }
 
