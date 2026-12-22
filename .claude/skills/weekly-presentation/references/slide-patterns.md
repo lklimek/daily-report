@@ -56,6 +56,31 @@ Two story points on the left, the screenshot on the right, at about 60% of the w
 
 Headline: `N pull requests merged, M fewer still open`, or `more` / `as many`, as the numbers say. The merged number stands on its own at least once; the table may join merged and closed. Platform, rust-dashcore and rs-tenderdash-abci count together as "Wallets & Platform".
 
+## Transcript
+
+`transcript.html` is a plain page with `<h2>Slide N. Headline</h2>` followed by `<p>` paragraphs for each slide, and nothing after the last one. In `build-deck.py`, with `SLIDES` as the list of slide HTML and `TAIL` as the template part after `{{SLIDES}}`:
+
+```python
+import re
+from html import unescape
+
+
+def transcript(page, slides):
+    """Return one <section> per slide; refuse a transcript that does not match the slides."""
+    parts = re.split(r"<h2>Slide \d+\. ", page.split("</body>")[0])[1:]
+    assert len(parts) == len(slides), f"transcript has {len(parts)} sections, deck has {len(slides)} slides"
+    out = []
+    for part, slide in zip(parts, slides):
+        title, text = part.split("</h2>", 1)
+        headline = re.sub(r"<[^>]+>", "", re.search(r"<h[12][^>]*>(.*?)</h[12]>", slide, re.S)[1])
+        assert unescape(title) == unescape(headline), f"transcript {title!r} != slide {headline!r}"
+        out.append(f"<section><h2>{title}</h2>{text.strip()}</section>")
+    return "".join(out)
+
+
+TAIL = TAIL.replace("{{TRANSCRIPT}}", transcript((OUT / "transcript.html").read_text(), SLIDES))
+```
+
 ## PR flow
 
 ```bash
